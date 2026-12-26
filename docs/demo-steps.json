@@ -1,0 +1,16 @@
+{
+  "url": "../index.html",
+  "back": "#FFD25E",
+  "ink": "#17324D",
+  "steps": [
+    { "say": "Kebagian bikin jadwal piket?", "secs": 1.4 },
+    {
+      "say": "1. Tempel daftar namanya",
+      "type": ["#names", "1. Aisyah\n2. Bagus\n3. Budi\n4. Citra\n5. Dewi\n6. Dimas\n7. Eka\n8. Fajar\n9. Gita\n10. Hendra\n11. Intan\n12. Joko\n13. Maya\n14. Rafi\n15. Sari"],
+      "secs": 1
+    },
+    { "say": "2. Tulis siapa yang ga bisa", "show": "#perTurnAsk", "type": ["#rules", "Budi ga bisa Senin"], "secs": 1.2 },
+    { "say": "Jadwalnya langsung jadi, semua kebagian", "show": "#result", "secs": 2.6 },
+    { "say": "3. Tinggal kirim ke grup", "tap": "#send", "secs": 2.8 }
+  ]
+}

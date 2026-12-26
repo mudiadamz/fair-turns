@@ -2,14 +2,22 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Buat Jadwal Piket &amp; Ronda Otomatis | Giliran Siapa</title>
 <meta name="description" content="Tempel daftar nama, jadwal piket kelas, ronda, atau takjil langsung jadi dan dibagi rata. Yang berhalangan dilewati. Gratis, tinggal kirim ke grup WA.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Buat Jadwal Piket &amp; Ronda Otomatis | Giliran Siapa">
 <meta property="og:description" content="Tempel daftar nama, jadwal piket kelas, ronda, atau takjil langsung jadi dan dibagi rata. Yang berhalangan dilewati. Gratis, tinggal kirim ke grup WA.">
+<meta property="og:locale" content="id_ID">
+<meta property="og:site_name" content="Giliran Siapa">
+<meta property="og:image" content="docs/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Jadwal piket Senin sampai Jumat, tiga nama sehari, giliran Budi di hari Selasa ditandai kuning">
 <meta name="theme-color" content="#FFF4D6">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317324D'/%3E%3Cpath d='M8 10h16M8 16h16M8 22h9' stroke='%23FFD25E' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="64x64" href="docs/icon-64.png">
+<link rel="apple-touch-icon" href="docs/icon-180.png">
 <style>
   :root { --paper: #FFF4D6; --ink: #17324D; --accent: #FFD25E; --card: #fff; --soft: #4A6076; --line: #D9C898; }
   * { box-sizing: border-box; }
@@ -33,6 +41,7 @@
   section { margin-top: 20px; }
   .ask { display: block; margin: 0 0 6px; font-size: 18px; font-weight: 800; }
   textarea { display: block; width: 100%; padding: 10px 12px; border: 2px solid var(--line); border-radius: 14px; background: var(--card); line-height: 1.5; resize: vertical; }
+  #rules { scroll-margin-bottom: 150px; } /* clear of the bar */
   textarea::placeholder { color: #6B7A89; opacity: 1; }
   .under { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 2px; }
   .under b { font-weight: 700; }

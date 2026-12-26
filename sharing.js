@@ -78,8 +78,9 @@ const Sharing = (() => {
     const places = once ? P : placesPerSlot(setup);
     slots.forEach((_, d) => { for (let k = 0; k < places; k++) add(1 + P + d, sink, once ? k * DAY_STEP : 0); });
 
+    // One search prices every node; then all turns that fit go along paths of that same lowest price, before the next search.
     for (;;) {
-      const cost = Array(sink + 1).fill(Infinity), via = Array(sink + 1).fill(-1), waiting = Array(sink + 1).fill(false);
+      const cost = Array(sink + 1).fill(Infinity), waiting = Array(sink + 1).fill(false);
       const queue = [source];
       cost[source] = 0;
       for (let q = 0; q < queue.length; q++) {
@@ -89,12 +90,24 @@ const Sharing = (() => {
           const edge = edges[e];
           if (!edge.free || cost[a] + edge.cost >= cost[edge.to]) continue;
           cost[edge.to] = cost[a] + edge.cost;
-          via[edge.to] = e;
           if (!waiting[edge.to]) { waiting[edge.to] = true; queue.push(edge.to); }
         }
       }
       if (cost[sink] === Infinity) break;
-      for (let v = sink; v !== source; v = edges[via[v] ^ 1].to) { edges[via[v]].free = 0; edges[via[v] ^ 1].free = 1; }
+      const tried = Array(sink + 1).fill(false);
+      const sendOne = a => {
+        if (a === sink) return true;
+        tried[a] = true;
+        for (const e of from[a]) {
+          const edge = edges[e];
+          if (!edge.free || tried[edge.to] || cost[a] + edge.cost !== cost[edge.to] || !sendOne(edge.to)) continue;
+          edge.free = 0; edges[e ^ 1].free = 1;
+          tried[a] = false; // more may go through here; a dead end stays tried until the next search
+          return true;
+        }
+        return false;
+      };
+      while (sendOne(source)) tried[source] = false;
     }
 
     const got = slots.map(() => []);

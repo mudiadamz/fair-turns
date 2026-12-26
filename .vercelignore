@@ -1,0 +1,9 @@
+test
+README.md
+LICENSE
+.gitattributes
+SPEC.md
+docs/*
+!docs/og.png
+!docs/icon-64.png
+!docs/icon-180.png
