@@ -5,10 +5,19 @@ const Picture = (() => {
   const MANY_NUMBERED = 11; // from here on numbered turns are rows with only the number, as on the page
   const font = (weight, size) => `${weight} ${size}px "Segoe UI", Roboto, system-ui, sans-serif`;
 
-  // "Budi Santoso (2)" -> its words, and the mark that tells two people apart, which is never shortened.
+  // "Pak Budi Santoso (2)" -> its words, the mark that tells two people apart, which is never shortened,
+  // and how many words always stay: the titles and the first real name. "Kel. Pak B." tells nobody who it is.
+  const TITLE = /^(keluarga|kel|pak|bapak|bpk|bu|ibu|haji|hajjah|h|hj|mas|mbak|bang|kak|ust|ustadz|ustaz|ustadzah|ustazah|dr|drs|ir)\.?$/i;
   function parts(name) {
-    const [, body, mark = ''] = name.match(/^(.*?)( \(\d+\))?$/);
-    return { words: body.split(' '), mark };
+    const [, body, mark = ''] = name.match(/^(.*?)( \(\d+\))?$/), words = body.split(' ');
+    let titles = words.findIndex(w => !TITLE.test(w));
+    if (titles < 0 || (titles > 0 && words[titles].startsWith('('))) titles = (titles < 0 ? words.length : titles) - 1; // "Pak Haji", "Pak Haji (blok C2)"
+    return { words, mark, least: titles + 1 };
+  }
+  // The words as written, and with "Kel." for the title "Keluarga".
+  function spellings(words, least) {
+    const brief = words.map((w, i) => (i < least - 1 && /^keluarga$/i.test(w) ? 'Kel.' : w));
+    return brief.join(' ') === words.join(' ') ? [words] : [words, brief];
   }
   function cut(text, mark, fits) {
     if (fits(text + mark)) return text + mark;
@@ -16,28 +25,69 @@ const Picture = (() => {
     while (letters.length > 1 && !fits(letters.join('') + '…' + mark)) letters.pop();
     return letters.join('') + '…' + mark;
   }
-  // "Muhammad Rizky Ramadhan" -> "Muhammad Rizky R." -> "Muhammad R. R." -> "Muhammad R."
-  // The first real name stays whole: "Pak M. R. R. H." tells nobody who it is.
-  const TITLE = /^(pak|bapak|bu|ibu|mas|mbak|bang|kak|h|hj|ust|ustadz|ustaz|dr|drs|ir)\.?$/i;
+  // "Muhammad Rizky Ramadhan" -> "Muhammad Rizky R." -> "Muhammad R. R." -> "Muhammad R."; null when even the first `least` words do not fit
+  function toInitials(words, least, mark, fits) {
+    const initials = (from, count, whole) => from.slice(0, count).map((w, i) => (i < whole ? w : [...w][0] + '.')).join(' ') + mark;
+    const ways = spellings(words, least), tries = [];
+    for (const way of ways) for (let whole = words.length; whole >= least; whole--) tries.push(initials(way, words.length, whole));
+    for (const way of ways) for (let count = words.length - 1; count >= least; count--) tries.push(initials(way, count, least));
+    return tries.find(fits) || null;
+  }
+  // The name on one line, or null when its titles and first real name need two.
   function shorten(name, fits) {
-    const { words, mark } = parts(name), least = TITLE.test(words[0]) && words.length > 1 ? 2 : 1;
-    const initials = (count, whole) => words.slice(0, count).map((w, i) => (i < whole ? w : [...w][0] + '.')).join(' ') + mark;
-    for (let whole = words.length; whole >= least; whole--) if (fits(initials(words.length, whole))) return initials(words.length, whole);
-    for (let count = words.length - 1; count >= least; count--) if (fits(initials(count, least))) return initials(count, least);
-    return cut(words.slice(0, least).join(' '), mark, fits);
+    const { words, mark, least } = parts(name), short = toInitials(words, least, mark, fits);
+    return short || (least === 1 && !fits(words[0]) ? cut(words[0], mark, fits) : null);
   }
-  function onTwoLines(name, fits) {
-    const { words, mark } = parts(name);
-    let first = 1;
-    while (first < words.length - 1 && fits(words.slice(0, first + 1).join(' '))) first++;
-    if (words.length === 1) return [cut(words[0], mark, fits)];
-    return [cut(words.slice(0, first).join(' '), '', fits), cut('    ' + words.slice(first).join(' '), mark, fits)]; // set in, else it looks like another person
+  const INDENTS = ['    ', '  ', '']; // a second line is set in, else it looks like another person; less only when a name needs the room
+  // `apart`: somebody else looks the same with initials, so show as many letters as there is room for.
+  function onTwoLines(name, fits, apart) {
+    const { words, mark, least } = parts(name);
+    for (const indent of INDENTS) for (const way of spellings(words, least)) {
+      const all = way.join(' '), inside = text => fits(indent + text);
+      let first = 1;
+      while (first < way.length - 1 && fits(way.slice(0, first + 1).join(' '))) first++;
+      const upper = way.slice(0, first).join(' '), rest = way.slice(first);
+      if (rest.length && fits(upper)) {
+        const lower = lowerLine(rest, least - first, mark, inside, apart);
+        if (lower) return [upper, indent + lower];
+      }
+      if (mark && fits(all)) return [all, indent + mark.trim()];
+      if (mark && rest.length && fits(upper + mark)) {
+        const lower = lowerLine(rest, least - first, '', inside, apart);
+        if (lower) return [upper + mark, indent + lower];
+      }
+    }
+    return onManyLines(name, fits);
   }
-  // name -> its lines. Two people who would look the same are written out on two lines.
+  // `kept`: how many of these words must stay whole, for the first real name; null when they do not fit
+  function lowerLine(words, kept, mark, fits, apart) {
+    const all = words.join(' '), must = words.slice(0, Math.max(kept, 0)).join(' ');
+    if (fits(all + mark)) return all + mark;
+    if (must && !fits(must + mark)) return null;
+    const short = !apart && toInitials(words, Math.max(kept, 1), mark, fits);
+    if (short) return short;
+    const letters = cut(all, mark, fits);
+    return letters.startsWith(must) ? letters : must + mark;
+  }
+  // The last way out: every word written out, on as many lines as that takes. Only a word wider than a line is cut.
+  function onManyLines(name, fits) {
+    const { words, mark } = parts(name), lines = [];
+    for (const word of mark ? [...words, mark.trim()] : words) {
+      const longer = lines.length ? `${lines[lines.length - 1]} ${word}` : '';
+      if (longer && fits(longer)) lines[lines.length - 1] = longer;
+      else lines.push(cut((lines.length ? INDENTS.find(indent => fits(indent + word)) || '' : '') + word, '', fits));
+    }
+    return lines;
+  }
+  // name -> its lines. People who would look the same get two lines, and more only when two do not tell them apart.
   function linesOf(names, fits) {
-    const short = new Map(names.map(n => [n, shorten(n, fits)])), seen = {};
-    for (const s of short.values()) seen[s] = (seen[s] || 0) + 1;
-    return new Map(names.map(n => [n, seen[short.get(n)] > 1 ? onTwoLines(n, fits) : [short.get(n)]]));
+    const lines = new Map(names.map(n => { const short = shorten(n, fits); return [n, short ? [short] : onTwoLines(n, fits, false)]; }));
+    for (const longer of [n => onTwoLines(n, fits, true), n => onManyLines(n, fits)]) {
+      const seen = {}, look = n => lines.get(n).join('\n');
+      for (const n of lines.keys()) seen[look(n)] = (seen[look(n)] || 0) + 1;
+      for (const n of [...lines.keys()].filter(n => seen[look(n)] > 1)) lines.set(n, longer(n));
+    }
+    return lines;
   }
 
   // data: { title, slots, plan, unit, address }; the address is empty when the page was opened from a folder.
