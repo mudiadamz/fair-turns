@@ -1,2 +1,5 @@
 SPEC.md
 node_modules/
+
+.vercel
+.env*
