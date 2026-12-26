@@ -6,7 +6,7 @@ Tempel daftar nama, jadwal piket, ronda, takjil, atau bersih-bersih langsung jad
 - Ada yang berhalangan? Tulis saja "Budi ga bisa Senin". Kalau tidak mungkin adil, dibilang terus terang.
 - Nama yang ditempel tidak dikirim ke mana-mana.
 
-**Masih dibuat.** Cara membagi giliran dan cara membaca daftar nama sudah jadi dan diuji. Halamannya belum ada, jadi belum bisa dicoba dari HP.
+**Masih dibuat.** Halamannya sudah bisa dipakai: buka `index.html`, ketuk "Coba pakai contoh". Yang belum ada: kirim ke grup WhatsApp sebagai gambar atau teks, dan jadwal yang tersimpan di HP.
 
 ## Untuk developer
 
@@ -17,7 +17,11 @@ JavaScript biasa: tanpa framework, tanpa build, tanpa package yang dipasang.
 | `sharing.js` | Membagi giliran (min-cost flow): tempat terisi sebanyak mungkin, giliran serata mungkin, lalu perubahan sesedikit mungkin |
 | `reading.js` | Membaca daftar nama dan kalimat seperti "Sari cuma bisa Jumat" |
 | `words.js` | Kalimat yang dibaca orang, dan contohnya |
+| `planner.js` | Dari isian halaman ke jadwal: kapan dibagi ulang, kapan cukup dibetulkan sedikit |
+| `index.html`, `page.js` | Halamannya |
 | `test/` | Test, termasuk 400 kasus kecil yang dibandingkan dengan semua jadwal yang mungkin |
+
+Menjalankan: buka `index.html` di browser, tanpa server.
 
 Menjalankan test (dicoba di Node.js 25):
 
