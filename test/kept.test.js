@@ -102,6 +102,34 @@ test('thanks, greetings and lines without a number get no turn, and it is told',
   }
 });
 
+test('closing lines get no turn, and it is told', () => {
+  const three = ['Slamet', 'Agus', 'Dedi'];
+  for (const closing of ['Sekian terima kasih', 'Demikian terima kasih', 'Demikian, terima kasih', 'Demikian, terima kasih.', 'Sekian, terima kasih', 'Sekian dan terima kasih',
+    'Atas perhatiannya terima kasih', 'Atas perhatiannya, terima kasih', 'Sekian', 'Demikian', 'SEKIAN.', '*Sekian* 🙏', 'Sekian dan terimakasih 🙏', 'Sekian, makasih ya',
+    'Cukup sekian dan terima kasih', 'Demikian pengumuman ini, terima kasih', 'Demikian yang dapat kami sampaikan', 'Atas perhatian Bapak/Ibu, kami ucapkan terima kasih',
+    'Atas perhatian dan kerja samanya, terima kasih', 'Atas kehadirannya, terima kasih', 'Sekian, wassalam', 'Sekian! Terima kasih!']) {
+    assert.deepEqual(names(`${three.join('\n')}\n${closing}`), three, closing);
+    assert.deepEqual(names(`1. Slamet\n2. Agus\n3. Dedi\n${closing}`), three, closing);
+    assert.deepEqual(readNames(`${three.join('\n')}\n${closing}`).problems.map(p => p.type), ['talk'], closing);
+    assert.deepEqual(names(`Slamet\n${closing}\nAgus\nDedi`), three, closing);
+  }
+  const [problem] = readNames('Slamet\nAgus\nSekian, terima kasih').problems;
+  assert.equal(say(problem), '"Sekian, terima kasih" kayaknya bukan nama, jadi ga ikut giliran.');
+  const [alone] = readNames('Slamet\nAgus\nSekian').problems;
+  assert.deepEqual(readNames('Slamet\nAgus\nSekian', { [alone.key]: 'name' }).names, ['Slamet', 'Agus', 'Sekian']);
+});
+
+test('people near a closing line, or with a name like one, stay', () => {
+  const people = ['Kasih', 'Bu Kasih', 'Asih', 'Siti Kasih', 'Kasih Sekian', 'Sekian Putra', 'Sekiana', 'Demikianto', 'Sekian Trimsono', 'Atas', 'Atas Pratama', 'Dani', 'Yanto', 'Ibu Perhatian'];
+  assert.deepEqual(names(people.join('\n')), people);
+  for (const person of people) assert.deepEqual(names(`Slamet\n${person}\nSekian, terima kasih\nAgus`), ['Slamet', person, 'Agus'], person);
+  assert.ok(names('Slamet\nAgus\nSekian, Budi').includes('Budi'));
+  assert.ok(names('Slamet\nAgus\nDemikian, Budi, terima kasih').includes('Budi'));
+  const day = 'Slamet\nBudi, ga bisa Senin\nAgus';
+  assert.deepEqual(names(`${day}\nSekian, terima kasih`), names(day));
+  assert.ok(names(day).includes('Budi'));
+});
+
 test('a person among them comes back by a tap', () => {
   const list = '1. Andi\n2. Budi\nCitra', [problem] = readNames(list).problems;
   assert.equal(say(problem), '"Citra" ga pakai nomor kayak yang lain, jadi belum ikut giliran.');

@@ -34,8 +34,14 @@ const Reading = (() => {
   }
 
   // Greetings, thanks and other words around a list.
+  const THANKS = ['t(?:e?)rima ?kasih', 'makasih?', 'thanks?', 'thx', 'tks', 'tq', 'trims', 'matur (?:nuwun|suwun)', 'suwun', '(?:hatur )?nuhun'].join('|');
+  // "Sekian", "Demikian pengumuman ini, terima kasih": only with these words up to the end or the thanks, so "Sekian, Budi" keeps Budi.
+  const CLOSING_WORDS = ['dan', 'dulu', 'atas', 'dari', 'ini', 'ya', 'yang', 'dapat', 'bisa', 'kami', 'saya', 'bapak', 'ibu', 'semua', 'ucapkan', '(?:di)?sampaikan',
+    '(?:info|pengumuman|pemberitahuan|perhatian|kerja ?sama|wa?s+ala+m)\\p{L}*'].join('|');
+  const CLOSING = `(?:(?:cukup )?sekian|demikian|atas (?:perhatian|kerja ?sama|kehadiran|partisipasi|bantuan)\\p{L}*)(?:[\\s.,!/&-]+(?:${CLOSING_WORDS}))*`
+    + `(?=[^\\p{L}\\p{N}]*$|[\\s.,!/&-]+(?:${THANKS})(?:[^\\p{L}]|$))`;
   const TALK = new RegExp(`^(?:${[
-    't(?:e?)rima ?kasih', 'makasih?', 'thanks?', 'thx', 'tks', 'tq', 'trims', 'matur (?:nuwun|suwun)', 'suwun', '(?:hatur )?nuhun',
+    THANKS, CLOSING,
     'as+ala+m\\p{L}*', 'wa?s+ala+m\\p{L}*', 'wa ?.?alaikum\\p{L}*', 'salam (?:sejahtera|sehat|hormat)', 'bismillah\\p{L}*', 'alhamdulillah',
     '(?:selamat|met) (?:pagi|siang|sore|malam|malem|datang|hari)',
     '(?:pagi|siang|sore|malam|malem),? (?:bapak|bpk|pak|ibu|bu|semua|kak|guys|all|teman|temen|warga|min|mas|bang|gan)\\p{L}*\\d*',
