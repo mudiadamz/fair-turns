@@ -55,6 +55,7 @@
 
   // The taps that answer a message: [what the button says, what it does].
   function answersTo(problem) {
+    if (problem.type === 'title') return [['Itu nama orang', () => { input = Planner.titleIsName(input, problem.key); update(); }]];
     if (problem.keys) {
       const answer = how => () => { input = Planner.answerSame(input, problem.keys, how); update(); };
       return [['Sama, hitung sekali', answer('same')], ['Beda orang', answer('different')]];
@@ -76,6 +77,7 @@
     box.dataset.shows = now;
     box.replaceChildren(...problems.map(problem => {
       const note = make('li', Words.say(problem, shown.unit)), answers = answersTo(problem);
+      if (problem.type === 'title') note.className = 'info'; // told, but nothing that waits for an answer
       if (!answers.length) return note;
       const row = make('div', '', 'answers');
       row.append(...answers.map(([label, act]) => {
@@ -122,10 +124,11 @@
     // Without a list of names every rule would read as "not in the list".
     showNotes('ruleNotes', setup.people.length ? shown.ruleProblems : []);
     showNotes('planNotes', shown.findings);
+    showBar(Boolean(plan));
     el('result').hidden = !plan;
     el('sampleBox').hidden = setup.people.length > 1;
     showWipe();
-    const moved = Words.sayMoves(shown.moves);
+    const moved = Words.sayMoves(shown.moves, shown.unit);
     el('moves').textContent = moved;
     el('moves').hidden = !moved;
     if (!plan || !changed) return;
@@ -133,6 +136,16 @@
     el('cards').classList.remove('fresh');
     void el('cards').offsetWidth; // so that the same animation starts again
     el('cards').classList.add('fresh');
+  }
+
+  // The bar is always in view, the messages are not: it says how many are open.
+  const openNotes = () => document.querySelectorAll('.notes li:not(.info)');
+  function showBar(isThere) {
+    const open = openNotes().length;
+    el('bar').hidden = !isThere;
+    document.body.classList.toggle('has-bar', isThere);
+    el('check').hidden = !open;
+    el('checkSays').textContent = `Ada ${open} yang perlu dicek.`;
   }
 
   function showWipe() {
@@ -189,15 +202,17 @@
       chip.addEventListener('click', () => chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') !== 'true'));
       return chip;
     }));
-    const sheet = el('sheet');
-    if (sheet.showModal) sheet.showModal();
-    else { sheet.className = 'simple'; sheet.setAttribute('open', ''); }
+    openDialog(el('sheet'));
   }
-  function closeSheet() {
-    const sheet = el('sheet');
-    if (sheet.close) sheet.close();
-    else { sheet.className = ''; sheet.removeAttribute('open'); }
+  function openDialog(dialog) {
+    if (dialog.showModal) dialog.showModal();
+    else { dialog.className = 'simple'; dialog.setAttribute('open', ''); }
   }
+  function closeDialog(dialog) {
+    if (dialog.close) dialog.close();
+    else { dialog.className = ''; dialog.removeAttribute('open'); }
+  }
+  const closeSheet = () => closeDialog(el('sheet'));
   el('sheetClose').addEventListener('click', closeSheet);
   el('sheet').addEventListener('click', event => { if (event.target === el('sheet')) closeSheet(); });
   el('sheetForm').addEventListener('submit', event => {
@@ -299,6 +314,22 @@
     el('replaceQuestion').hidden = true;
     update();
     window.scrollTo({ top: 0 });
+  });
+
+  // ---- sending
+  const address = location.host && (location.host + location.pathname).replace(/(?:index\.html)?$/, '').replace(/\/$/, '');
+  Sending.setUp({
+    open: openDialog,
+    close: closeDialog,
+    ready() {
+      update(); // what was typed just before the tap counts too
+      const { setup, plan, unit } = shown;
+      return plan && { title: Planner.titleOf(input), slots: setup.slots, plan, unit, address };
+    },
+  });
+  el('check').addEventListener('click', () => {
+    const [first] = openNotes();
+    if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   // The small example under the empty page: always the same draw.

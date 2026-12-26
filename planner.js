@@ -69,9 +69,11 @@ const Planner = (() => {
 
   const answerSame = (input, keys, answer) => ({ ...input, answers: { ...input.answers, ...Object.fromEntries(keys.map(key => [key, answer])) } });
 
-  // An answer goes when its name is no longer there twice, so that it never decides about another list later.
+  const titleIsName = (input, key) => ({ ...input, answers: { ...input.answers, [key]: 'name' } });
+
+  // An answer goes when its name is no longer there twice, or its title is gone, so that it never decides about another list later.
   function dropOldAnswers(input) {
-    const twice = new Set(sameNames(R.readNames(input.names).problems).map(p => p.key));
+    const twice = new Set(R.readNames(input.names).problems.map(p => p.key));
     const kept = Object.entries(input.answers).filter(([key]) => twice.has(key));
     return kept.length === Object.keys(input.answers).length ? input : { ...input, answers: Object.fromEntries(kept) };
   }
@@ -112,7 +114,7 @@ const Planner = (() => {
 
   return {
     MAX_TITLE, MAX_COUNT, freshInput, withExample, isExample, titleOf, mostPerTurn, perTurnNow, stepPerTurn, stepCount, toggleDay, schedule,
-    groupSame, answerSame, dropOldAnswers, blockedDays, blockDays, chooseWho, isUntouched, keep, restore,
+    groupSame, answerSame, titleIsName, dropOldAnswers, blockedDays, blockDays, chooseWho, isUntouched, keep, restore,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Planner;

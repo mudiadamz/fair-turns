@@ -19,6 +19,20 @@ const Sharing = (() => {
   const weekdaySlots = days => [...days].sort((a, b) => a - b).map(key => ({ key, label: WEEKDAYS[key] }));
   const numberedSlots = (unit, count) => Array.from({ length: count }, (_, i) => ({ key: i + 1, label: slotLabel(unit, i + 1) }));
 
+  // "Senin, Rabu", "hari 1-14, 20", "pekan 2": turns inside a sentence, short, and as reading.js reads them back.
+  function sayKeys(keys, unit) {
+    const sorted = [...keys].sort((a, b) => a - b);
+    if (unit === 'weekday') return sorted.map(key => WEEKDAYS[key]).join(', ');
+    const runs = [];
+    for (const key of sorted) {
+      const run = runs[runs.length - 1];
+      if (run && key === run[1] + 1) run[1] = key;
+      else runs.push([key, key]);
+    }
+    const parts = runs.map(([from, to]) => (from === to ? `${from}` : to === from + 1 ? `${from}, ${to}` : `${from}-${to}`));
+    return `${unit === 'week' ? 'pekan' : 'hari'} ${parts.join(', ')}`;
+  }
+
   function shuffled(list, random) {
     const out = [...list];
     for (let i = out.length - 1; i > 0; i--) {
@@ -128,10 +142,16 @@ const Sharing = (() => {
     const able = people.filter(p => slots.some(s => !cannot(p, s.key)));
 
     for (const person of people) if (!able.includes(person)) found.push({ type: 'neverCan', person });
+    // Turns that lack the same are told together: twelve short days are one message.
+    const tell = (type, slot, missing) => {
+      const told = found.find(f => f.type === type && f.missing === missing);
+      if (told) told.slots.push(slot);
+      else found.push({ type, slots: [slot], missing });
+    };
     slots.forEach((slot, d) => {
       const missing = once ? 0 : placesPerSlot(setup) - plan[d].length;
-      if (!plan[d].length) found.push({ type: people.every(p => cannot(p, slot.key)) ? 'emptyNobodyCan' : 'emptyAllUsed', slot });
-      else if (missing > 0) found.push({ type: 'short', slot, missing });
+      if (!plan[d].length) tell(people.every(p => cannot(p, slot.key)) ? 'emptyNobodyCan' : 'emptyAllUsed', slot);
+      else if (missing > 0) tell('short', slot, missing);
     });
 
     const leftOut = able.filter(p => !turns.get(p));
@@ -147,6 +167,6 @@ const Sharing = (() => {
     return found;
   }
 
-  return { WEEKDAYS, KINDS, slotLabel, weekdaySlots, numberedSlots, isOnceEach, share, mend, movesBetween, countTurns, findings };
+  return { WEEKDAYS, KINDS, slotLabel, sayKeys, weekdaySlots, numberedSlots, isOnceEach, share, mend, movesBetween, countTurns, findings };
 })();
 if (typeof module !== 'undefined') module.exports = Sharing;

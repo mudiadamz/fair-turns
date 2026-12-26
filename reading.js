@@ -1,23 +1,56 @@
 // Reading what people paste: the list of names, and the lines about who can't on which day.
 // What is not surely understood is told, never guessed. (No lookbehind in the patterns: iPhones before iOS 16.4 fail on it.)
 const Reading = (() => {
-  const { WEEKDAYS, slotLabel } = typeof require === 'function' ? require('./sharing.js') : Sharing;
+  const { WEEKDAYS, slotLabel, sayKeys } = typeof require === 'function' ? require('./sharing.js') : Sharing;
   const MAX_NAMES = 100;
 
   const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFE0E\uFE0F\u20E3]/g;
   const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/gu;
   const LIST_MARK = /^(?:\(?\d{1,3}\s*[.):-]\s*|\d{1,3}(?:\s+|$)|[-–—•·◦‣>]\s*)+/;
 
-  const tidy = text => text.normalize('NFC').replace(INVISIBLE, '').replace(EMOJI, ' ').replace(/[*_~]/g, ' ')
-    .replace(/\s+/g, ' ').trim().replace(LIST_MARK, '').replace(/[\s,;]+$/, '');
+  // A phone number, with "HP" or "WA" before it: it must never reach the picture for the group.
+  const PHONE = /(?:(?:^|[\s:=(,/–—-]+)(?:no\.? ?)?(?:hp|wa|telp?|tlp)[\s.:]*|[\s:=(,/–—-]*)\(?\+?(?:62|0)[\s.-]?8\d(?:[\s.‐‑-]*(?:\d|x(?![a-wyz]))){6,}\)?/giu;
+
+  const clean = text => text.normalize('NFC').replace(INVISIBLE, '').replace(EMOJI, ' ').replace(PHONE, ' ').replace(/[*_~]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const tidy = text => clean(text).replace(LIST_MARK, '').replace(/[\s,;]+$/, '');
   const sameKey = name => name.toLowerCase();
 
-  // answers: { 'budi': 'same' | 'different' } for names that are in the list more than once.
+  // ---- lines above the names that are no person: "DAFTAR WARGA RT 05"
+  const NUMBERED = /^\(?\d{1,3}\s*[.):-]|^\d{1,3}\s/;
+  const TITLE_WORD = /(^|[^\p{L}])(daftar|nama|jadwal|list|absen|absensi|peserta|anggota|warga|siswa|murid|kelas|piket|ronda|takjil|panitia|penghuni)(?=[^\p{L}]|$)/iu;
+  const MAX_TITLES = 3;
+  const titleKey = titles => `title: ${sameKey(titles.join(' / '))}`;
+  function titlesOf(lines) {
+    if (!lines.length) return [];
+    const first = lines[0], from = lines.findIndex(line => NUMBERED.test(line));
+    if (from >= 1 && from <= MAX_TITLES && lines.length - from >= 2 && lines.slice(from).every(line => NUMBERED.test(line))) return lines.slice(0, from);
+    if (first.endsWith(':')) return [first];
+    return lines.length > 1 && from !== 0 && !first.includes(',') && TITLE_WORD.test(first) ? [first] : [];
+  }
+
+  // ---- commas part names, but not a name from its degree or its house: "Suparno, M.Pd", "Pak Slamet, blok C no 5"
+  const DEGREES = new Set(('se sh st sp ss mm mt mh ma msi mba phd amd amdkeb amdkep spd spdi mpd mpdi skom mkom ssi ssos sag mag shum mhum '
+    + 'skm mkes skep skeb ssn msn sip map spsi mpsi sfarm apt ak sak ske sthi shi lc ners dr').split(' '));
+  const HOUSE = /^(?:\d+ ?[a-z]?$|(?:blok|blk|no|nomor|rt|rw|gang|gg|jl|jln|jalan|rumah|lantai|kamar|kelas|unit)(?=[\s.\d]|$))/i;
+  const belongsBefore = piece => DEGREES.has(piece.toLowerCase().replace(/[.\s]/g, '')) || HOUSE.test(piece);
+  function splitNames(line) {
+    if (!line.includes(',')) return [line];
+    const out = [];
+    for (const piece of line.match(/(?:\([^)]*\)|[^,])+/g).map(p => p.trim()).filter(Boolean)) {
+      if (out.length && belongsBefore(piece)) out[out.length - 1] += `, ${piece}`;
+      else out.push(...` ${piece}`.split(/\s+(?:dan|&)\s+/i).map(tidy).filter(Boolean));
+    }
+    return out;
+  }
+
+  // answers: { 'budi': 'same' | 'different' } for names that are in the list more than once,
+  // and { 'title: ...': 'name' } when what looks like a title is a person after all.
   // Gives names (each one unique), and the problems to tell.
   function readNames(text, answers = {}) {
-    let lines = text.split(/\r\n|\r|\n/).map(tidy).filter(line => /[\p{L}\p{N}]/u.test(line));
-    if (lines.length && lines[0].endsWith(':')) lines = lines.slice(1);
-    if (lines.length === 1 && lines[0].includes(',')) lines = lines[0].split(',').map(tidy).filter(Boolean);
+    const written = text.split(/\r\n|\r|\n/).filter(line => /[\p{L}\p{N}]/u.test(tidy(line)));
+    const titles = titlesOf(written.map(clean)), key = titleKey(titles), left = titles.length && answers[key] !== 'name' ? titles.length : 0;
+    const lines = written.slice(left).map(tidy).flatMap(splitNames);
 
     const seen = new Set();
     const all = lines.filter(name => {
@@ -26,6 +59,8 @@ const Reading = (() => {
       return !(again && answers[key] === 'same');
     });
     const kept = all.slice(0, MAX_NAMES), problems = [];
+    // One that ends in ":" is a title for sure, so nothing is said about it.
+    if (left && !(left === 1 && titles[0].endsWith(':'))) problems.push({ type: 'title', titles, key });
     if (all.length > MAX_NAMES) problems.push({ type: 'tooManyNames', max: MAX_NAMES });
 
     const count = new Map();
@@ -135,6 +170,27 @@ const Reading = (() => {
     return { name, only, days };
   }
 
+  // Two people on one line, each of them in the list.
+  function areTwo(name, people) {
+    const parts = name.split(/\s*[,&/+]\s*|\s+(?:dan|sama)\s+/i).filter(Boolean);
+    return parts.length > 1 && parts.every(part => findPeople(part, people).length);
+  }
+
+  // "malam Jumat" is Thursday night: said, with the line to write if that is what is meant.
+  function readEve(line, people) {
+    let night = null;
+    const swapped = line.replace(/(^|[^\p{L}])mal[ae]m\s+(jum ?['’‘`´]? ?at|\p{L}+)/giu, (all, before, word) => {
+      const day = DAY_WORDS.get(word.toLowerCase().replace(/[^a-z]/g, ''));
+      if (day === undefined) return all;
+      if (night === null) night = day;
+      return before + WEEKDAYS[(day + 6) % 7];
+    });
+    const read = night === null ? null : readLine(swapped, people, 'weekday');
+    if (!read) return null;
+    const who = findPeople(read.name, people);
+    return { night: WEEKDAYS[night], eve: WEEKDAYS[(night + 6) % 7], instead: writeRule(who.length === 1 ? who[0] : read.name, read.only, read.days, 'weekday') };
+  }
+
   // Gives cannot(person, slotKey) for the sharing out, the rules that count, and the problems to tell.
   // lineAt in a problem is the line's place in the text, so that a tap on an answer can rewrite that line.
   function readRules(text, people, slots, unit) {
@@ -143,8 +199,16 @@ const Reading = (() => {
       const line = tidy(raw);
       if (!line) return;
       const read = readLine(line, people, unit);
-      if (!read) return problems.push({ type: 'unread', line, lineAt, unit });
+      if (!read) {
+        const eve = unit === 'weekday' && readEve(line, people);
+        return problems.push(eve ? { type: 'eve', ...eve, lineAt } : { type: 'unread', line, lineAt, unit });
+      }
       const who = findPeople(read.name, people);
+      if (!who.length) { // "Pak Agus malam Jumat ga bisa": "malam" stuck to the name
+        const eve = unit === 'weekday' && readEve(line, people);
+        if (eve) return problems.push({ type: 'eve', ...eve, lineAt });
+      }
+      if (!who.length && areTwo(read.name, people)) return problems.push({ type: 'twoPeople', name: read.name, lineAt });
       if (!who.length) return problems.push({ type: 'unknownName', name: read.name, lineAt });
       if (who.length > 1) return problems.push({ type: 'whichOne', name: read.name, people: who, lineAt });
       for (const key of read.days) if (!inside.has(key)) outside.add(key);
@@ -165,20 +229,7 @@ const Reading = (() => {
   // ---- writing lines, for what is answered by a tap: the text stays the only place where rules are kept
   const LINE_BREAK = /\r\n|\r|\n/;
 
-  // "Senin, Rabu", "hari 1-14, 20", "pekan 2": as readDays reads it back.
-  function sayDays(keys, unit) {
-    const sorted = [...keys].sort((a, b) => a - b);
-    if (unit === 'weekday') return sorted.map(key => WEEKDAYS[key]).join(', ');
-    const runs = [];
-    for (const key of sorted) {
-      const run = runs[runs.length - 1];
-      if (run && key === run[1] + 1) run[1] = key;
-      else runs.push([key, key]);
-    }
-    const parts = runs.map(([from, to]) => (from === to ? `${from}` : to === from + 1 ? `${from}, ${to}` : `${from}-${to}`));
-    return `${unit === 'week' ? 'pekan' : 'hari'} ${parts.join(', ')}`;
-  }
-  const writeRule = (person, only, days, unit) => `${person} ${only ? 'cuma bisa' : 'ga bisa'} ${sayDays(days, unit)}`;
+  const writeRule = (person, only, days, unit) => `${person} ${only ? 'cuma bisa' : 'ga bisa'} ${sayKeys(days, unit)}`;
 
   // "Budi yang mana?" is answered: that line gets the whole name, the rest stays as it was typed.
   function chooseWho(text, lineAt, person, people, unit) {
@@ -208,6 +259,6 @@ const Reading = (() => {
     return (places.length ? out : [...out, ...line]).join('\n');
   }
 
-  return { WEEKDAYS, MAX_NAMES, readNames, readRules, readDays, findPeople, sayDays, chooseWho, setBlocked };
+  return { WEEKDAYS, MAX_NAMES, readNames, readRules, readDays, findPeople, sayDays: sayKeys, chooseWho, setBlocked };
 })();
 if (typeof module !== 'undefined') module.exports = Reading;

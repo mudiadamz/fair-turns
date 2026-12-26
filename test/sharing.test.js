@@ -64,7 +64,7 @@ test('4 names, 5 days, 2 each, three cannot Senin-Rabu: 7 of 10 places, the four
     assert.equal(plan.flat().length, 7);
     assert.equal(countTurns(people, plan).get('Dimas'), 3);
     assert.deepEqual(told(setup, plan, cannot), [
-      'Senin kurang 1 orang.', 'Selasa kurang 1 orang.', 'Rabu kurang 1 orang.',
+      'Senin, Selasa, Rabu kurang 1 orang.',
       'Dimas kebagian 3 kali, yang lain ada yang 1 kali, soalnya banyak yang ga bisa Senin, Selasa, Rabu.',
     ]);
   }
