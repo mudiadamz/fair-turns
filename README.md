@@ -3,8 +3,10 @@
 **Tempel daftar nama, jadwal piket atau ronda langsung jadi, dan semua kebagian rata.**
 
 <p align="center">
-  <img src="docs/demo.gif" width="340" alt="Video: 15 nama ditempel, ditulis Budi ga bisa Senin, jadwal piket Senin sampai Jumat langsung jadi, lalu keluar sebagai gambar untuk grup">
+  <a href="https://giliran.admuiux.com"><img src="docs/demo.gif" width="340" alt="Video: 15 nama ditempel, ditulis Budi ga bisa Senin, jadwal piket Senin sampai Jumat langsung jadi, lalu keluar sebagai gambar untuk grup"></a>
 </p>
+
+<h3 align="center"><a href="https://giliran.admuiux.com">Coba sekarang, gratis</a></h3>
 
 <p align="center">Jalan di browser HP. Gratis, tanpa daftar, tanpa pasang aplikasi.</p>
 

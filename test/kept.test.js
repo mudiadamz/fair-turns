@@ -1,4 +1,4 @@
-// A schedule that was sent stays, and lists as they come out of chats and sheets (Rani's test 1).
+// A schedule that was sent stays, and lists as they come out of chats and sheets.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { numberedSlots, weekdaySlots, share, carry, countTurns } = require('../sharing.js');
