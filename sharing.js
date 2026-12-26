@@ -1,0 +1,152 @@
+// The sharing out: who has a turn on which day. No page and no words in here.
+// A plain script, so that index.html also opens straight from a folder; node takes it with require.
+const Sharing = (() => {
+  const WEEKDAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+  // What a turn is called: a day of the week, a numbered day, a numbered week.
+  const KINDS = {
+    class: { label: 'Piket kelas', title: 'Jadwal Piket Kelas', unit: 'weekday', days: [0, 1, 2, 3, 4], perTurn: 0 },
+    watch: { label: 'Ronda', title: 'Jadwal Ronda', unit: 'weekday', days: [0, 1, 2, 3, 4, 5, 6], perTurn: 0 },
+    takjil: { label: 'Takjil', title: 'Jadwal Takjil Ramadan', unit: 'day', count: 30, perTurn: 1 },
+    cleaning: { label: 'Bersih-bersih', title: 'Jadwal Bersih-bersih', unit: 'week', count: 4, perTurn: 1 },
+  };
+
+  // A slot's key is 0-6 from Senin for weekdays, and the number itself for days and weeks.
+  function slotLabel(unit, key) {
+    if (unit === 'weekday') return WEEKDAYS[key];
+    return (unit === 'week' ? 'Pekan ' : 'Hari ') + key;
+  }
+  const weekdaySlots = days => [...days].sort((a, b) => a - b).map(key => ({ key, label: WEEKDAYS[key] }));
+  const numberedSlots = (unit, count) => Array.from({ length: count }, (_, i) => ({ key: i + 1, label: slotLabel(unit, i + 1) }));
+
+  function shuffled(list, random) {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  // perTurn 0 is "Otomatis": everyone exactly once, or one person a turn when there are fewer names than turns.
+  const isOnceEach = ({ people, slots, perTurn }) => perTurn === 0 && people.length >= slots.length;
+  const placesPerSlot = ({ people, perTurn }) => Math.min(perTurn || 1, people.length);
+
+  // Pour the people round the days in order: fair as it is while everybody can on every day.
+  function pour(order, setup) {
+    const { slots } = setup, once = isOnceEach(setup);
+    const base = Math.floor(order.length / slots.length), extra = order.length % slots.length;
+    let at = 0;
+    return slots.map((_, d) => {
+      const size = once ? base + (d < extra ? 1 : 0) : placesPerSlot(setup);
+      return Array.from({ length: size }, () => order[at++ % order.length]);
+    });
+  }
+
+  // The best schedule under the rules, by the cheapest flow from people to days. In this order:
+  // the most places filled, turns as equal as can be, days as equal as can be (once each), fewest changes from `now`.
+  // The steps are far enough apart that all changes together (3000 at most) never outweigh one step above them.
+  const TURN_STEP = 10000, DAY_STEP = 1000;
+  function repair(setup, now, cannot) {
+    const { people, slots } = setup, once = isOnceEach(setup);
+    const P = people.length, D = slots.length, source = 0, sink = 1 + P + D;
+    const edges = [], from = Array.from({ length: sink + 1 }, () => []);
+    const add = (a, b, cost) => { // an edge and, next to it, its way back
+      from[a].push(edges.length); edges.push({ to: b, free: 1, cost });
+      from[b].push(edges.length); edges.push({ to: a, free: 0, cost: -cost });
+    };
+    const had = now.map(names => new Set(names));
+    people.forEach((person, i) => {
+      for (let k = 0; k < (once ? 1 : D); k++) add(source, 1 + i, k * TURN_STEP);
+      slots.forEach((slot, d) => { if (!cannot(person, slot.key)) add(1 + i, 1 + P + d, had[d].has(person) ? 0 : 1); });
+    });
+    // The places come from the setup, not from `now`: a day that was short must fill up again when a rule goes.
+    const places = once ? P : placesPerSlot(setup);
+    slots.forEach((_, d) => { for (let k = 0; k < places; k++) add(1 + P + d, sink, once ? k * DAY_STEP : 0); });
+
+    for (;;) {
+      const cost = Array(sink + 1).fill(Infinity), via = Array(sink + 1).fill(-1), waiting = Array(sink + 1).fill(false);
+      const queue = [source];
+      cost[source] = 0;
+      for (let q = 0; q < queue.length; q++) {
+        const a = queue[q];
+        waiting[a] = false;
+        for (const e of from[a]) {
+          const edge = edges[e];
+          if (!edge.free || cost[a] + edge.cost >= cost[edge.to]) continue;
+          cost[edge.to] = cost[a] + edge.cost;
+          via[edge.to] = e;
+          if (!waiting[edge.to]) { waiting[edge.to] = true; queue.push(edge.to); }
+        }
+      }
+      if (cost[sink] === Infinity) break;
+      for (let v = sink; v !== source; v = edges[via[v] ^ 1].to) { edges[via[v]].free = 0; edges[via[v] ^ 1].free = 1; }
+    }
+
+    const got = slots.map(() => []);
+    people.forEach((person, i) => {
+      for (const e of from[1 + i]) if (e % 2 === 0 && !edges[e].free) got[edges[e].to - 1 - P].push(person);
+    });
+    // Who stays keeps their line; who is new comes after.
+    return got.map((names, d) => [...now[d].filter(p => names.includes(p)), ...names.filter(p => !had[d].has(p))]);
+  }
+
+  const nobodyBlocked = () => false;
+
+  // setup: { people: [unique names], slots: [{ key, label }], perTurn }. cannot(person, slotKey) -> true when they can't.
+  // Gives plan: for each slot, the names. A new draw each time.
+  function share(setup, cannot = nobodyBlocked, random = Math.random) {
+    if (!setup.people.length || !setup.slots.length) return setup.slots.map(() => []);
+    const order = shuffled(setup.people, random), first = pour(order, setup);
+    const fits = first.every((names, d) => names.every(p => !cannot(p, setup.slots[d].key)));
+    return fits ? first : repair({ ...setup, people: order }, first, cannot);
+  }
+
+  // Same people, days and number, other rules: the schedule on screen stays, with the fewest changes.
+  const mend = (setup, plan, cannot = nobodyBlocked) => (setup.people.length && setup.slots.length ? repair(setup, plan, cannot) : plan);
+
+  // Who changed place between two plans: [{ person, from: [slots], to: [slots] }]
+  function movesBetween({ people, slots }, before, after) {
+    return people.map(person => ({
+      person,
+      from: slots.filter((_, d) => before[d].includes(person) && !after[d].includes(person)),
+      to: slots.filter((_, d) => !before[d].includes(person) && after[d].includes(person)),
+    })).filter(move => move.from.length || move.to.length);
+  }
+
+  function countTurns(people, plan) {
+    const turns = new Map(people.map(p => [p, 0]));
+    for (const names of plan) for (const p of names) turns.set(p, turns.get(p) + 1);
+    return turns;
+  }
+
+  // What has to be told about a plan, as facts; words.js says them.
+  function findings(setup, plan, cannot = nobodyBlocked) {
+    const { people, slots } = setup, once = isOnceEach(setup), found = [];
+    if (!people.length || !slots.length) return found;
+    const turns = countTurns(people, plan);
+    const able = people.filter(p => slots.some(s => !cannot(p, s.key)));
+
+    for (const person of people) if (!able.includes(person)) found.push({ type: 'neverCan', person });
+    slots.forEach((slot, d) => {
+      const missing = once ? 0 : placesPerSlot(setup) - plan[d].length;
+      if (!plan[d].length) found.push({ type: people.every(p => cannot(p, slot.key)) ? 'emptyNobodyCan' : 'emptyAllUsed', slot });
+      else if (missing > 0) found.push({ type: 'short', slot, missing });
+    });
+
+    const leftOut = able.filter(p => !turns.get(p));
+    if (leftOut.length) found.push({ type: 'leftOut', people: leftOut });
+
+    const most = Math.max(0, ...able.map(p => turns.get(p))), least = Math.min(...able.map(p => turns.get(p)));
+    if (able.length && most - least >= 2) {
+      // Someone with far fewer turns cannot take over any of these days, or the plan would be fairer.
+      const top = able.filter(p => turns.get(p) === most), few = able.filter(p => turns.get(p) <= most - 2);
+      const days = slots.filter((s, d) => plan[d].some(p => top.includes(p)) && few.some(p => cannot(p, s.key)));
+      found.push({ type: 'uneven', people: top, most, least, slots: days });
+    }
+    return found;
+  }
+
+  return { WEEKDAYS, KINDS, slotLabel, weekdaySlots, numberedSlots, isOnceEach, share, mend, movesBetween, countTurns, findings };
+})();
+if (typeof module !== 'undefined') module.exports = Sharing;
