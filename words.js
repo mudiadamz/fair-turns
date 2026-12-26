@@ -18,10 +18,10 @@ const Words = (() => {
   const TRY_THIS = { weekday: 'Budi ga bisa Senin', day: 'Budi ga bisa hari 3', week: 'Budi ga bisa pekan 2' };
   const turns = (slots, unit) => sayKeys(slots.map(s => s.key), unit);
   const Turns = (slots, unit) => turns(slots, unit).replace(/^./, letter => letter.toUpperCase());
-  // Ten names are read, seventy are not.
+  // Ten names, or cells of a sheet, are read, seventy are not.
   const some = people => (people.length <= 10 ? people.join(', ') : `${people.slice(0, 5).join(', ')}, dan ${people.length - 5} lagi`);
 
-  const quoted = texts => texts.map(text => `"${text}"`).join(', ');
+  const quoted = texts => some(texts.map(text => `"${text}"`));
 
   const SAY = {
     oneName: p => (p.isLong ? 'Baru kebaca satu nama. Tulis satu nama satu baris.' : 'Baru satu nama. Tambah minimal satu lagi.'),

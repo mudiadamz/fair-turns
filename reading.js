@@ -49,6 +49,12 @@ const Reading = (() => {
   const STAMP = /^\s*(?:\[[\d\s.,:/-]{4,}(?:[ap]\.?m\.?)?\s*\]|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}[.:]\d{2}(?:[.:]\d{2})?\s*(?:[ap]\.?m\.?)?\s+[-–])\s*(.*)$/i;
   const JOINS = new Set('hadir ikut ikutan siap ok oke okay bisa ya iya yes gas aku saya gue gw juga lapor insyaallah'.split(' '));
   const CALLS = new Set('pak bapak bu ibu bang mas mbak kak min om dong deh'.split(' '));
+  // An answer of someone who won't be there. In brackets behind a name it is a note: "Slamet (izin Senin)" is a person.
+  const REFUSAL = new RegExp(`(?:^|[^\\p{L}])(?:${[
+    'n?gg?a', 'n?gg?ak', 'gk', 'engg?ak?', 'kagak?', 'tidak', 'tdk', '(?:g|tak|ndak|belum|blm) ?(?:bisa|bs|ikut)', '(?:n?gg?ak?|engg?ak?|gk|tidak|tdk)(?:bisa|bs)',
+    'i[zj]in', 'absen', 'libur', 'cuti', '(?:ber)?halangan', 'sakit', 'maaf', 'sorry',
+  ].join('|')})(?=[^\\p{L}]|$)`, 'iu');
+  const refuses = said => !said.endsWith(':') && splitNumbers(said).length === 1 && REFUSAL.test(said.replace(/(?!^)\([^)]*\)/g, ' '));
   const LONGEST_NAME = 4; // words, in a chat: more is a sentence
   const bare = word => word.toLowerCase().replace(/[^\p{L}]/gu, '');
 
@@ -62,6 +68,7 @@ const Reading = (() => {
       const sender = withoutNumbers(parts[1]);
       return /\p{L}/u.test(sender) ? { text: sender } : { text: said || '?', nameless: true };
     }
+    if (refuses(said)) return { text: said, talk: true };
     if (!numbered && (TALK.test(said) || (words.length > LONGEST_NAME && !/[,;/]/.test(said)))) return { text: said, talk: true };
     while (JOINS.has(bare(words[0]))) words.shift();
     while (JOINS.has(bare(words[words.length - 1])) || CALLS.has(bare(words[words.length - 1]))) words.pop();
@@ -74,6 +81,40 @@ const Reading = (() => {
     if (sent) return sent;
     const whole = clean(line), numbered = NUMBERED.test(whole);
     return { text: withoutNumbers(line), numbered, bullet: /^\s*[-–—•·◦‣>*]\s/.test(line), talk: !numbered && TALK.test(whole) };
+  }
+
+  // ---- a table out of a sheet: one column has the names, the others (class, town) are no part of them
+  const NAME_HEAD = /^nama(?=[^\p{L}]|$)(?!.*(?:ayah|ibu|ortu|orang ?tua|wali|sekolah|kelas))/iu;
+  const OTHER_HEAD = /^(?:no|nomor|nisn?|nip|nik|npm|nim|kelas|l\/p|jk|jenis kelamin|alamat|kota|nama .*)[.:]?$/i;
+  // "7A", "VII A", "XI IPA 2". One letter or a known word behind the numeral: "I Made" and "V. Sari" are people.
+  const CLASS = /^(?:kelas )?(?:\d{1,2}|i{1,3}|iv|vi{0,3}|ix|xi{0,2})(?:[ .\/-]*(?:[a-z]|mipa|ipa|ips|bahasa|agama|tkj|rpl|akl|otkp|bdp|dkv|tkr|tsm)(?![a-z]))?(?:[ .\/-]*\d{1,2})?$/i;
+  const isWordy = cell => cell && !NO_NAME_CELL.test(cell);
+  const hasLetters = cell => /\p{L}.*\p{L}/u.test(cell) && isWordy(cell) && !CLASS.test(cell);
+  const isNameCell = cell => hasLetters(cell) && !/\d/.test(cell.replace(/\([^)]*\)/g, ''));
+
+  // All lines as rows. cell: what stood beside a name.
+  function readRows(lines) {
+    const table = lines.map(line => (line.includes('\t') && !STAMP.test(line) ? line.split('\t').map(withoutNumbers) : []));
+    const isFull = cells => cells.filter(Boolean).length > 1;
+    const head = table.findIndex(cells => isFull(cells) && cells.some(cell => NAME_HEAD.test(cell)));
+    const column = head < 0 ? -1 : table[head].findIndex(cell => NAME_HEAD.test(cell));
+    const isTable = head >= 0 || table.filter(isFull).length > 1; // one line with tabs can be names side by side
+    return lines.flatMap((line, at) => {
+      const cells = table[at], words = cells.filter(isWordy), row = readRow(line);
+      if (!words.length || row.talk || !(isTable || words.length < cells.filter(Boolean).length || words.some(cell => CLASS.test(cell)))) return [row];
+      const noName = { text: words.join(' '), talk: true };
+      if (head >= 0) {
+        if (at === head) return [];
+        if (at < head) return [isFull(cells) ? noName : row];
+        if (cells[column]) return [{ ...row, text: cells[column] }];
+        return words.some(hasLetters) ? [noName] : [];
+      }
+      if (isFull(cells) && cells.some(cell => OTHER_HEAD.test(cell))) return [noName];
+      const name = cells.find(isNameCell) || cells.find(hasLetters);
+      if (!name && !words.every(cell => CLASS.test(cell))) return [row];
+      const beside = words.filter(cell => cell !== name && /\p{L}.*[\p{L}\d]|\d.*\p{L}/u.test(cell)).map(text => ({ text, cell: true }));
+      return name ? [{ ...row, text: name }, ...beside] : beside;
+    });
   }
 
   // ---- lines around the names that are no person: "DAFTAR WARGA RT 05" above, a line without a number under a numbered list
@@ -127,18 +168,20 @@ const Reading = (() => {
   // and { 'title: ...': 'name' } when a line that was left out is a person after all, 'no' when it is none and that was asked.
   // Gives names (each one unique), and the problems to tell.
   function readNames(text, answers = {}) {
-    const rows = text.split(LINE_BREAK).map(readRow).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
+    const rows = readRows(text.split(LINE_BREAK)).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
     const problems = [], left = new Set();
     // Left out and told once; one that ends in ":" is a title for sure, so nothing is said about it.
     const leaveOut = (type, out) => {
-      const texts = out.map(row => row.text), key = `${type}: ${sameKey(texts.join(' / '))}`;
+      const texts = [...new Set(out.map(row => row.text))], key = `${type}: ${sameKey(texts.join(' / '))}`;
       if (answers[key] === 'name') return;
       for (const row of out) left.add(row);
       const isSure = answers[key] === 'no' || (texts.length === 1 && texts[0].endsWith(':')) || problems.some(p => p.key === key);
       if (!isSure) problems.push({ type, texts, key });
     };
-    const list = rows.filter(row => !row.talk && !row.nameless), after = rowsAfter(list), titles = titlesOf(list.filter(row => !after.includes(row)));
+    const list = rows.filter(row => !row.talk && !row.nameless && !row.cell), after = rowsAfter(list), titles = titlesOf(list.filter(row => !after.includes(row)));
     if (titles.length) leaveOut('title', titles);
+    const beside = rows.filter(row => row.cell);
+    if (beside.length) leaveOut('talk', beside);
     for (const row of rows) {
       if (row.nameless) { left.add(row); problems.push({ type: 'nameless', text: row.text }); }
       else if (row.talk) leaveOut('talk', [row]);
