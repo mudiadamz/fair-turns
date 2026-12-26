@@ -57,6 +57,7 @@ const Reading = (() => {
     const full = plain(written), bare = untitled(written);
     if (!bare) return [];
     const ways = [
+      p => sameKey(p) === sameKey(written), // "Budi S." and "Budi S" in one list are two people
       p => plain(p) === full,
       p => untitled(p) === bare,
       p => (untitled(p) + ' ').startsWith(bare + ' '),
@@ -161,6 +162,52 @@ const Reading = (() => {
     return { rules, problems, cannot };
   }
 
-  return { WEEKDAYS, MAX_NAMES, readNames, readRules, readDays, findPeople };
+  // ---- writing lines, for what is answered by a tap: the text stays the only place where rules are kept
+  const LINE_BREAK = /\r\n|\r|\n/;
+
+  // "Senin, Rabu", "hari 1-14, 20", "pekan 2": as readDays reads it back.
+  function sayDays(keys, unit) {
+    const sorted = [...keys].sort((a, b) => a - b);
+    if (unit === 'weekday') return sorted.map(key => WEEKDAYS[key]).join(', ');
+    const runs = [];
+    for (const key of sorted) {
+      const run = runs[runs.length - 1];
+      if (run && key === run[1] + 1) run[1] = key;
+      else runs.push([key, key]);
+    }
+    const parts = runs.map(([from, to]) => (from === to ? `${from}` : to === from + 1 ? `${from}, ${to}` : `${from}-${to}`));
+    return `${unit === 'week' ? 'pekan' : 'hari'} ${parts.join(', ')}`;
+  }
+  const writeRule = (person, only, days, unit) => `${person} ${only ? 'cuma bisa' : 'ga bisa'} ${sayDays(days, unit)}`;
+
+  // "Budi yang mana?" is answered: that line gets the whole name, the rest stays as it was typed.
+  function chooseWho(text, lineAt, person, people, unit) {
+    const lines = text.split(LINE_BREAK), raw = lines[lineAt] || '', read = readLine(tidy(raw), people, unit);
+    if (!read) return text;
+    const kept = raw.replace(read.name, () => person), again = readLine(tidy(kept), people, unit);
+    const holds = again && again.only === read.only && String(again.days) === String(read.days)
+      && String(findPeople(again.name, people)) === person;
+    lines[lineAt] = holds ? kept : writeRule(person, read.only, read.days, unit);
+    return lines.join('\n');
+  }
+
+  // One person's days are chosen by tapping: their lines become one line, where the first of them stood.
+  // Who had a "cuma bisa" line keeps one, and days that are not in this schedule are not lost.
+  function setBlocked(text, person, blocked, people, slots, unit) {
+    const { rules, cannot } = readRules(text, people, slots, unit), keys = slots.map(s => s.key);
+    if (keys.every(key => cannot(person, key) === blocked.includes(key))) return text;
+    const mine = rules.filter(rule => rule.person === person), free = keys.filter(key => !blocked.includes(key));
+    const only = mine.some(rule => rule.only) && blocked.length > 0 && free.length > 0;
+    const outside = mine.filter(rule => rule.only === only).flatMap(rule => rule.days).filter(key => !keys.includes(key));
+    const days = [...new Set([...(only ? free : blocked), ...outside])];
+
+    const lines = text.split(LINE_BREAK), places = mine.map(rule => rule.lineAt);
+    const line = days.length ? [writeRule(person, only, days, unit)] : [];
+    const out = lines.flatMap((raw, at) => (at === places[0] ? line : places.includes(at) ? [] : [raw]));
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return (places.length ? out : [...out, ...line]).join('\n');
+  }
+
+  return { WEEKDAYS, MAX_NAMES, readNames, readRules, readDays, findPeople, sayDays, chooseWho, setBlocked };
 })();
 if (typeof module !== 'undefined') module.exports = Reading;

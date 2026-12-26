@@ -69,7 +69,31 @@
   .cards.rows.many { columns: 2; column-gap: 8px; }
   .rows .card { display: flex; margin-bottom: 6px; break-inside: avoid; }
   .rows .card h3 { flex: none; min-width: 40px; padding: 7px 8px; text-align: center; }
-  .rows .card ul { min-width: 0; padding: 6px 8px; }
+  .rows .card ul { min-width: 0; }
+  /* A name in the schedule is a button: the whole width of its line, so that a thumb hits it. */
+  .card li.tap { padding: 0; }
+  .card li.tap + li.tap { border-top: 1px solid #EEF0F2; }
+  .card li.tap button { display: block; width: calc(100% + 12px); min-height: 44px; margin: 0 -6px; padding: 4px 6px; border-radius: 8px; text-align: left; line-height: 1.25; overflow-wrap: anywhere; }
+  .card li.tap button.moved { background: var(--accent); font-weight: 700; }
+  .rows .card ul { flex: 1; padding: 0 8px; }
+  .rows .card li:not(.tap) { padding: 10px 0; }
+  .rows .card h3 { display: flex; align-items: center; justify-content: center; }
+  .moves { margin: 12px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--accent); font-weight: 700; overflow-wrap: anywhere; scroll-margin: 12px; }
+  .notes .answers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+  dialog { width: 100%; max-width: 520px; max-height: 88vh; margin: auto auto 0; padding: 0; border: 0; border-radius: 20px 20px 0 0; background: var(--paper); color: var(--ink); overflow: auto; }
+  dialog::backdrop { background: rgba(23, 50, 77, .55); }
+  dialog:not([open]) { display: none; }
+  /* iPhones before iOS 15.4 have no showModal: there it stands at the bottom without it. */
+  dialog.simple { display: block; position: fixed; left: 0; right: 0; bottom: 0; box-shadow: 0 0 0 100vmax rgba(23, 50, 77, .55); }
+  dialog form { padding: 18px 14px calc(18px + env(safe-area-inset-bottom)); }
+  dialog h2 { margin: 0 0 12px; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+  .choices.many { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 5px; }
+  .choices button { padding: 0; border: 2px solid var(--line); background: var(--card); font-weight: 700; }
+  .choices [aria-pressed=true] { background: #A8382A; border-color: #A8382A; color: #fff; text-decoration: line-through; text-decoration-thickness: 2px; }
+  .sheet-end { display: flex; gap: 8px; margin-top: 16px; }
+  .sheet-end .fill { flex: 1; }
   .fresh { animation: appear .3s ease-out; }
   @keyframes appear { from { opacity: .15; } }
   @media (prefers-reduced-motion: reduce) { .fresh { animation: none; } html { scroll-behavior: auto; } }
@@ -86,6 +110,8 @@
 
   footer { margin-top: 28px; padding-bottom: 28px; color: var(--soft); }
   footer p { margin: 0; }
+  footer .link { display: block; padding: 0; color: var(--ink); }
+  footer .question { margin: 6px 0; color: var(--ink); }
   footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 700; }
 </style>
 </head>
@@ -135,6 +161,8 @@
       <input id="title" aria-label="Judul jadwal" autocomplete="off" enterkeyhint="done">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>
     </div>
+    <p class="hint">Ada yang ga bisa? Ketuk namanya.</p>
+    <p class="moves" id="moves" role="status" hidden></p>
     <div class="cards" id="cards"></div>
     <ul class="notes" id="planNotes" aria-live="polite"></ul>
     <div class="actions">
@@ -153,8 +181,24 @@
 </main>
 <footer>
   <p>Nama yang ditempel ga dikirim ke mana-mana, cuma ada di HP ini.</p>
+  <button class="link" id="wipe" type="button" hidden>Hapus semua</button>
+  <div class="question" id="wipeQuestion" hidden>
+    <span>Hapus nama dan jadwalnya?</span>
+    <button class="fill" id="wipeYes" type="button">Hapus</button>
+    <button class="plain" id="wipeNo" type="button">Batal</button>
+  </div>
   <a href="https://mudiadamz.github.io/">Dibuat oleh Adam Mudianto</a>
 </footer>
+<dialog id="sheet" aria-labelledby="sheetAsk">
+  <form id="sheetForm">
+    <h2 id="sheetAsk"></h2>
+    <div class="choices" id="sheetDays" role="group" aria-labelledby="sheetAsk"></div>
+    <div class="sheet-end">
+      <button class="plain" id="sheetClose" type="button">Batal</button>
+      <button class="fill" type="submit">Simpan</button>
+    </div>
+  </form>
+</dialog>
 <script src="sharing.js"></script>
 <script src="reading.js"></script>
 <script src="words.js"></script>

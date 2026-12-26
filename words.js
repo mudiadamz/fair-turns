@@ -22,6 +22,7 @@ const Words = (() => {
     noDays: () => 'Pilih harinya dulu.',
     tooManyNames: p => `Maksimal ${p.max} nama. Yang dipakai ${p.max} pertama.`,
     sameName: p => `Ada ${p.count} ${p.name}. Orangnya sama?`,
+    sameNames: p => `${p.names.length} nama ditulis lebih dari sekali: ${p.names.slice(0, 3).join(', ')}, dan ${p.names.length - 3} lagi. Orangnya sama?`,
     whichOne: p => `${p.name} yang mana?`,
     unknownName: p => `"${p.name}" ga ada di daftar nama.`,
     unread: p => `Belum kebaca: "${p.line}". Coba tulis: ${TRY_THIS[p.unit]}`,
