@@ -89,7 +89,8 @@ test('the text for the group: turns and names, no reasons, the address only when
 test('long names in the picture: the first real name stays, two people never look the same', () => {
   const fits = text => text.length <= 18;
   assert.equal(Picture.shorten('Muhammad Rizky Ramadhan', fits), 'Muhammad Rizky R.');
-  assert.match(Picture.shorten('Pak Muhammad Rizky Rahmat Hidayat', fits), /^Pak Muhammad/);
+  assert.equal(Picture.shorten('Muhammad Rizky Ramadhan', text => text.length <= 15), 'Muhammad Rizky');
+  assert.equal(Picture.shorten('Pak Muhammad Rizky Rahmat Hidayat', fits), 'Pak Muhammad Rizky');
   const twins = Picture.linesOf(['Muhammad Rizky Ramadhan', 'Muhammad Rizky Rahmat'], fits);
   assert.notDeepEqual(...twins.values());
   assert.match(Picture.linesOf(['Muhammad Rizky Ramadhan (2)'], fits).get('Muhammad Rizky Ramadhan (2)').join(' '), /\(2\)$/);
@@ -115,10 +116,32 @@ test('titles in front of a name are skipped: the first real name is whole at eve
     assert.match(Picture.linesOf([`Pak ${title} Bambang Sutrisno`], upTo(15)).get(`Pak ${title} Bambang Sutrisno`).join(' '), /Bambang/, title);
 });
 
+test('the word after the last title is the real name, whatever stands before it', () => {
+  const real = {
+    Darmawan: ['Keluarga Alm. Pak Darmawan', 'Keluarga Almarhum Pak Darmawan', 'Keluarga (Alm) Darmawan', 'Keluarga Alm. H. Darmawan Putra'],
+    Suminah: ['Keluarga Almh. Bu Suminah', 'Keluarga Almarhumah Ibu Hj. Suminah'],
+    Sastro: ['Keluarga Besar Pak Sastro', 'Keluarga Mbah Sastro', 'Keluarga Besar Sastro Wijoyo', 'Trah Kusuma Eyang Sastro'],
+    Hendra: ['Keluarga Besar Bapak Hendra', 'Keluarga Bpk/Ibu Hendra Wijaya'],
+    Bambang: ['Keluarga Pak RT Bambang', 'Keluarga Om Bambang', 'Pak RT 05 Bambang Sutrisno', 'Pak Lurah Bambang Sutrisno', 'Bapak Sekretaris RW Bambang'],
+    Slamet: ['Bapak Ketua RT Slamet', 'Keluarga Pakde Slamet', 'Keluarga Buyut Slamet', 'Pak Slamet RT 05 RW 02', 'Warung Sebelah Bu Slamet'],
+    Ani: ['Pak Bambang dan Bu Ani'],
+  };
+  for (let room = 9; room <= 26; room++) for (const [word, names] of Object.entries(real)) for (const name of names) for (const mark of ['', ' (2)']) {
+    const shown = Picture.linesOf([name + mark], upTo(room)).get(name + mark), where = `${name + mark} in ${room}: ${JSON.stringify(shown)}`;
+    assert.ok(shown.some(line => line.trim().split(' ').includes(word)), where);
+    assert.ok(shown.every(upTo(room)) && shown.join(' ').includes(mark), where);
+  }
+  const shown = (name, room) => Picture.linesOf([name], upTo(room)).get(name);
+  assert.deepEqual(shown('Muhammad Rizky Ramadhan', 18), ['Muhammad Rizky R.']);
+  assert.deepEqual(shown('Bapak Agus Setiawan', 15), ['Bapak Agus S.']);
+  assert.deepEqual(shown('Budi H. Santoso', 12), ['Budi H. S.']);
+  assert.deepEqual(shown('Pak Slamet no 12', 12), ['Pak Slamet', '    no 12']);
+});
+
 test('a long name: initials after the real name, then "Kel.", then two lines', () => {
   const shown = (name, room) => Picture.linesOf([name], upTo(room)).get(name);
   assert.deepEqual(shown('Ibu Hj. Siti Aminah', 17), ['Ibu Hj. Siti A.']);
-  assert.deepEqual(shown('Keluarga Slamet Endang', 18), ['Keluarga Slamet E.']);
+  assert.deepEqual(shown('Keluarga Slamet Endang', 18), ['Kel. Slamet Endang']);
   assert.deepEqual(shown('Keluarga Pak Bambang', 18), ['Kel. Pak Bambang']);
   assert.deepEqual(shown('Keluarga Pak Bambang', 15), ['Keluarga Pak', '    Bambang']);
   assert.deepEqual(shown('Pak Haji Abdurrahman', 18), ['Pak Haji', '    Abdurrahman']);

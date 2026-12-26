@@ -6,13 +6,30 @@ const Picture = (() => {
   const font = (weight, size) => `${weight} ${size}px "Segoe UI", Roboto, system-ui, sans-serif`;
 
   // "Pak Budi Santoso (2)" -> its words, the mark that tells two people apart, which is never shortened,
-  // and how many words always stay: the titles and the first real name. "Kel. Pak B." tells nobody who it is.
-  const TITLE = /^(keluarga|kel|pak|bapak|bpk|bu|ibu|haji|hajjah|h|hj|mas|mbak|bang|kak|ust|ustadz|ustaz|ustadzah|ustazah|dr|drs|ir)\.?$/i;
+  // and how many words always stay: all up to the real name. "Kel. Pak B." tells nobody who it is.
+  // The real name is the word after the LAST title: whatever stands before "Pak" in "Keluarga Besar Pak Sastro", it is Sastro.
+  const wordSet = text => new Set(text.split(/\s+/));
+  // How a person is called: the real name comes after it, also in the middle of a line.
+  const CALLED = wordSet(`pak bapak bpk bp bu ibu mas mbak mba bang abang kak kakak om tante mbah eyang pakde pakdhe bude budhe paklik paklek bulik bulek
+    kakek nenek opa oma paman bibi kang teh teteh cak ning bli koh cik uda uni ustadz ustaz ustad ust ustadzah ustazah kyai kiai nyai habib gus tn ny tuan nyonya sdr sdri`);
+  // Only titles in front of the name; after it they are a part of it, as in "Budi H. Santoso" or "Pak Slamet RT 05".
+  const RANK = wordSet(`keluarga kel besar alm almh almarhum almarhumah mendiang rt rw ketua wakil sekretaris bendahara kepala lurah camat kades kadus dukuh guru
+    bidan dokter suster ustadzah imam haji hajjah h hj kh dr drs dra drg ir prof raden rd
+    muhammad muhamad mohammad mohamad mochammad mochamad muh moh moch m`); // so many are Muhammad that the next name is the one people know
+  const FAMILY = /^(keluarga|kel\.?)$/i;
+  const every = (word, test) => { const bits = word.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean); return bits.length > 0 && (test(bits.join('')) || bits.every(test)); };
+  const isCalled = word => every(word, bit => CALLED.has(bit)); // also "Bpk/Ibu" and "(Pak"
+  const isTitle = word => every(word, bit => CALLED.has(bit) || RANK.has(bit) || /^(rt|rw)?\d+$/.test(bit)); // also "RT 05"
   function parts(name) {
     const [, body, mark = ''] = name.match(/^(.*?)( \(\d+\))?$/), words = body.split(' ');
-    let titles = words.findIndex(w => !TITLE.test(w));
-    if (titles < 0 || (titles > 0 && words[titles].startsWith('('))) titles = (titles < 0 ? words.length : titles) - 1; // "Pak Haji", "Pak Haji (blok C2)"
-    return { words, mark, least: titles + 1 };
+    let real = -1, before = true; // before: only titles since the start or since the last "Pak"
+    words.forEach((word, i) => {
+      if (isCalled(word)) before = true;
+      else if (before && !isTitle(word)) { before = false; if (!word.startsWith('(')) real = i; }
+    });
+    if (real > 0 && FAMILY.test(words[real - 1]) && words[real + 1]) real++; // "Keluarga Buyut Slamet": a title that is not in the lists
+    const whole = real < 0 || words.slice(real).some(word => /\d/.test(word)); // "Pak Haji (blok C2)", "Pak Slamet no 12": a house number has no initial
+    return { words, mark, least: whole ? words.length : real + 1 };
   }
   // The words as written, and with "Kel." for the title "Keluarga".
   function spellings(words, least) {
