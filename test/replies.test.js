@@ -32,6 +32,31 @@ test('a real name after a sender is read as before', () => {
   assert.deepEqual([names('[19.04, 26/12/2026] Pak RT: Absen ronda:\n1. Slamet\n2. Agus'), said('[19.04, 26/12/2026] Pak RT: Absen ronda:\n1. Slamet\n2. Agus')], [['Slamet', 'Agus'], []]);
 });
 
+test('several parts with commas: only the part of who cannot is left out', () => {
+  const lists = [
+    ['Slamet, Agus, Dedi izin', ['Slamet', 'Agus'], ['Dedi izin']],
+    ['Dedi izin, Slamet, Agus', ['Slamet', 'Agus'], ['Dedi izin']],
+    ['slamet, dedi ga bisa, agus', ['slamet', 'agus'], ['dedi ga bisa']],
+    ['Slamet, Agus dan Dedi absen', ['Slamet', 'Agus'], ['Dedi absen']],
+    ['Slamet, Dedi izin, Joko tidak bisa', ['Slamet'], ['Dedi izin', 'Joko tidak bisa']],
+    ['1. Slamet, 2. Agus, 3. Dedi izin', ['Slamet', 'Agus'], ['Dedi izin']],
+    ['Siti Aminah, S.Pd, Agus hadir, Hari libur', ['Siti Aminah, S.Pd', 'Agus'], ['Hari libur']],
+    ['Slamet, Agus, saya izin', ['Slamet', 'Agus'], ['saya izin']],
+    ['Slamet (izin Senin), Agus, Dedi izin', ['Slamet (izin Senin)', 'Agus'], ['Dedi izin']],
+  ];
+  for (const [reply, people, out] of lists) {
+    const list = `[19.05, 26/12/2026] Pak RT: ${reply}\n[19.06, 26/12/2026] Rudi: ikut`;
+    assert.deepEqual([names(list), said(list)], [[...people, 'Rudi'], out.flatMap(part => noName(part))], reply);
+  }
+});
+
+test('a plain answer with a comma gives nobody a turn', () => {
+  for (const reply of ['maaf, ga bisa', 'maaf pak, saya izin', 'Maaf, saya ga bisa, ada acara', 'Waduh, ga bisa pak', 'Pak, izin ya', 'Pak Slamet, maaf ga bisa', 'maaf Pak Slamet, ga bisa',
+    'izin, anak sakit', 'maaf, malam ini lembur, ga bisa', 'hari ini libur dulu, mau mudik', 'ga bisa, lagi di luar kota', 'iya, tapi ga bisa']) {
+    assert.deepEqual([names(chat(reply)), said(chat(reply))], [['Agus', 'Rudi'], noName(reply)], reply);
+  }
+});
+
 test('typed rules work as before', () => {
   const { rules, problems } = readRules('Budi ga bisa Senin\nSari libur Selasa', ['Budi', 'Sari'], weekdaySlots([0, 1, 2]), 'weekday');
   assert.deepEqual([rules.map(rule => [rule.person, rule.days]), problems], [[['Budi', [0]], ['Sari', [1]]], []]);

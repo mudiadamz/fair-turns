@@ -54,10 +54,39 @@ const Reading = (() => {
     'n?gg?a', 'n?gg?ak', 'gk', 'engg?ak?', 'kagak?', 'tidak', 'tdk', '(?:g|tak|ndak|belum|blm) ?(?:bisa|bs|ikut)', '(?:n?gg?ak?|engg?ak?|gk|tidak|tdk)(?:bisa|bs)',
     'i[zj]in', 'absen', 'libur', 'cuti', '(?:ber)?halangan', 'sakit', 'maaf', 'sorry',
   ].join('|')})(?=[^\\p{L}]|$)`, 'iu');
-  const refuses = said => !said.endsWith(':') && splitNumbers(said).length === 1 && REFUSAL.test(said.replace(/(?!^)\([^)]*\)/g, ' '));
+  const withoutNote = said => said.replace(/(?!^)\([^)]*\)/g, ' ');
+  const hasRefusal = said => REFUSAL.test(withoutNote(said));
+  const refuses = said => !said.endsWith(':') && splitNumbers(said).length === 1 && hasRefusal(said);
   const LONGEST_NAME = 4; // words, in a chat: more is a sentence
   const bare = word => word.toLowerCase().replace(/[^\p{L}]/gu, '');
 
+  // Words of an excuse, never a name. "Hari" is not among them: "Hari izin" is a person, "hari ini izin" is not.
+  const EXCUSE = new Set(('aduh waduh wah yah duh mohon minta punten kayaknya kayanya sepertinya soalnya karena krn jadi ada acara urusan lagi masih mau di ke luar kota '
+    + 'kerja lembur dinas shift mudik pulang kampung kondangan rapat anak istri suami keluarga orang tua rumah hujan capek kecapekan dulu dl nih sih kok ini itu '
+    + 'malam malem besok nanti sekarang minggu senin selasa rabu kamis jumat sabtu saja aja semua semuanya kami kita telat lain kali depan').split(' '));
+  const excuseWords = part => withoutNote(part).replace(/(^|\s)hari (?=ini|senin|selasa|rabu|kamis|jumat|sabtu|minggu)/gi, '$1').split(' ').map(bare).filter(Boolean);
+  const isFiller = word => EXCUSE.has(word) || JOINS.has(word) || CALLS.has(word) || REFUSAL.test(word);
+  const isCapital = part => withoutNote(part).split(' ').every(word => JOINS.has(bare(word)) || !/^\p{Ll}/u.test(word));
+
+  // "Slamet, Agus, Dedi izin": each part by itself. null when it is all one answer: "maaf pak, saya izin".
+  function splitRefusal(said) {
+    if (!said.includes(',') || said.endsWith(':') || !hasRefusal(said)) return null;
+    const parts = splitNumbers(said).flatMap(splitNames).map(tidy).filter(Boolean), out = parts.filter(hasRefusal);
+    const names = parts.filter(part => !hasRefusal(part) && !TALK.test(part) && withoutNote(part).trim().split(/\s+/).length <= LONGEST_NAME
+      && !excuseWords(part).some(word => EXCUSE.has(word)) && !excuseWords(part).every(isFiller));
+    // Who writes "ga bisa" without a name means themselves: then one name beside it is who they talk to, "Pak Slamet, maaf ga bisa".
+    const isOwn = out.some(part => excuseWords(part).every(isFiller));
+    if (!out.length || !names.length || (isOwn && names.filter(isCapital).length < 2)) return null;
+    return { names, others: parts.filter(part => !names.includes(part)) };
+  }
+
+  function withoutJoins(words) {
+    while (words.length && JOINS.has(bare(words[0]))) words.shift();
+    while (words.length && (JOINS.has(bare(words[words.length - 1])) || CALLS.has(bare(words[words.length - 1])))) words.pop();
+    return words.join(' ');
+  }
+
+  // One row, or several when only a part of the message is left out.
   function fromChat(line) {
     const stamp = line.match(STAMP);
     if (!stamp) return null;
@@ -68,11 +97,14 @@ const Reading = (() => {
       const sender = withoutNumbers(parts[1]);
       return /\p{L}/u.test(sender) ? { text: sender } : { text: said || '?', nameless: true };
     }
+    const split = splitRefusal(said);
+    if (split) {
+      const text = split.names.map(name => withoutJoins(withoutNumbers(name).split(' '))).join(', ');
+      return [{ text, numbered }, ...split.others.map(part => ({ text: part, talk: true }))];
+    }
     if (refuses(said)) return { text: said, talk: true };
     if (!numbered && (TALK.test(said) || (words.length > LONGEST_NAME && !/[,;/]/.test(said)))) return { text: said, talk: true };
-    while (JOINS.has(bare(words[0]))) words.shift();
-    while (JOINS.has(bare(words[words.length - 1])) || CALLS.has(bare(words[words.length - 1]))) words.pop();
-    return { text: words.join(' '), numbered };
+    return { text: withoutJoins(words), numbered };
   }
 
   // One line as { text, numbered, talk: no name but words around the list, nameless: someone joins, but who? }
@@ -101,7 +133,7 @@ const Reading = (() => {
     const isTable = head >= 0 || table.filter(isFull).length > 1; // one line with tabs can be names side by side
     return lines.flatMap((line, at) => {
       const cells = table[at], words = cells.filter(isWordy), row = readRow(line);
-      if (!words.length || row.talk || !(isTable || words.length < cells.filter(Boolean).length || words.some(cell => CLASS.test(cell)))) return [row];
+      if (!words.length || row.talk || !(isTable || words.length < cells.filter(Boolean).length || words.some(cell => CLASS.test(cell)))) return row;
       const noName = { text: words.join(' '), talk: true };
       if (head >= 0) {
         if (at === head) return [];
