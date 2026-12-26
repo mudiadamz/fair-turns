@@ -16,17 +16,81 @@ const Reading = (() => {
   const tidy = text => clean(text).replace(LIST_MARK, '').replace(/[\s,;]+$/, '');
   const sameKey = name => name.toLowerCase();
 
-  // ---- lines above the names that are no person: "DAFTAR WARGA RT 05"
+  // ---- from a line of a chat or a sheet to the name in it
+  const LINE_BREAK = /\r\n|\r|\n/;
   const NUMBERED = /^\(?\d{1,3}\s*[.):-]|^\d{1,3}\s/;
+
+  // Numbers that belong to one person (school, staff, identity): like a phone number, never in the picture for the group.
+  const OWN_NUMBER = /(?:^|[\s(,:–—-]+)(?:(?:nisn|nis|nip|nik|nrp|npm|nim|no\.? ?induk)[\s.:]*\d[\d .-]*\d|\d{8} \d{6} \d \d{3}|\d{5,})\)?(?=[\s,.:;–—-]|$)/giu;
+  const FIRST_NUMBER = /^((?:\(?\d{1,3}[.):-]?\s+)?)\d{4}\s+(?=\p{L})/u; // "2145 Adit", "3 2145 Adit"
+  const SEX = /\s[LP]$/;
+  // A cell of a sheet that is no name: numbers and dates, and the L/P column.
+  const NO_NAME_CELL = /^[\d\s.,/:+()-]*$|^(?:l|p|lk|pr|l\/p|laki[- ]?laki|perempuan|pria|wanita)$/i;
+
+  function withoutNumbers(raw) {
+    const line = raw.includes('\t') ? raw.split('\t').map(clean).filter(cell => !NO_NAME_CELL.test(cell)).join(' ') : clean(raw);
+    const text = line.replace(OWN_NUMBER, ' ').replace(/\s+/g, ' ').trim().replace(FIRST_NUMBER, '$1');
+    return text === line ? text : text.replace(SEX, '');
+  }
+
+  // Greetings, thanks and other words around a list.
+  const TALK = new RegExp(`^(?:${[
+    't(?:e?)rima ?kasih', 'makasih?', 'thanks?', 'thx', 'tks', 'tq', 'trims', 'matur (?:nuwun|suwun)', 'suwun', '(?:hatur )?nuhun',
+    'as+ala+m\\p{L}*', 'wa?s+ala+m\\p{L}*', 'wa ?.?alaikum\\p{L}*', 'salam (?:sejahtera|sehat|hormat)', 'bismillah\\p{L}*', 'alhamdulillah',
+    '(?:selamat|met) (?:pagi|siang|sore|malam|malem|datang|hari)',
+    '(?:pagi|siang|sore|malam|malem),? (?:bapak|bpk|pak|ibu|bu|semua|kak|guys|all|teman|temen|warga|min|mas|bang|gan)\\p{L}*\\d*',
+    'hal+o', 'hai', 'permisi', 'punten', 'mohon', 'tolong', 'silah?kan', 'harap', 'ditunggu', 'jangan', 'kalau', 'kalo', 'nanti', 'besok',
+    'mulai', 'catatan', 'keterangan', 'note', 'nb', 'siap', 'oke?',
+    'yang (?:belum|sudah|udah|siap|ikut|mau|bisa|lain|tidak|ga|gak|nggak|ingin|berminat|hadir|kosong|berhalangan)',
+    '(?:ga|gak|ngga|nggak|enggak|tidak|tdk|belum) (?:bisa|ikut|hadir)',
+  ].join('|')})(?=[^\\p{L}]|$)`, 'iu');
+
+  // Messages copied from a chat: "[19.04, 26/12/2026] Agus: hadir", "26/12/26 19.04 - Agus: hadir".
+  const STAMP = /^\s*(?:\[[\d\s.,:/-]{4,}(?:[ap]\.?m\.?)?\s*\]|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}[.:]\d{2}(?:[.:]\d{2})?\s*(?:[ap]\.?m\.?)?\s+[-–])\s*(.*)$/i;
+  const JOINS = new Set('hadir ikut ikutan siap ok oke okay bisa ya iya yes gas aku saya gue gw juga lapor insyaallah'.split(' '));
+  const CALLS = new Set('pak bapak bu ibu bang mas mbak kak min om dong deh'.split(' '));
+  const LONGEST_NAME = 4; // words, in a chat: more is a sentence
+  const bare = word => word.toLowerCase().replace(/[^\p{L}]/gu, '');
+
+  function fromChat(line) {
+    const stamp = line.match(STAMP);
+    if (!stamp) return null;
+    const parts = stamp[1].match(/^([^:]{1,60}):\s*(.*)$/);
+    if (!parts) return { text: clean(stamp[1]), talk: true };
+    const said = clean(parts[2]), words = withoutNumbers(parts[2]).split(' ').filter(Boolean), numbered = NUMBERED.test(said);
+    if (words.every(word => JOINS.has(bare(word)) || CALLS.has(bare(word)))) { // "hadir pak": the one who wrote it
+      const sender = withoutNumbers(parts[1]);
+      return /\p{L}/u.test(sender) ? { text: sender } : { text: said || '?', nameless: true };
+    }
+    if (!numbered && (TALK.test(said) || (words.length > LONGEST_NAME && !/[,;/]/.test(said)))) return { text: said, talk: true };
+    while (JOINS.has(bare(words[0]))) words.shift();
+    while (JOINS.has(bare(words[words.length - 1])) || CALLS.has(bare(words[words.length - 1]))) words.pop();
+    return { text: words.join(' '), numbered };
+  }
+
+  // One line as { text, numbered, talk: no name but words around the list, nameless: someone joins, but who? }
+  function readRow(raw) {
+    const line = raw.replace(INVISIBLE, ''), sent = fromChat(line);
+    if (sent) return sent;
+    const whole = clean(line), numbered = NUMBERED.test(whole);
+    return { text: withoutNumbers(line), numbered, bullet: /^\s*[-–—•·◦‣>*]\s/.test(line), talk: !numbered && TALK.test(whole) };
+  }
+
+  // ---- lines around the names that are no person: "DAFTAR WARGA RT 05" above, a line without a number under a numbered list
   const TITLE_WORD = /(^|[^\p{L}])(daftar|nama|jadwal|list|absen|absensi|peserta|anggota|warga|siswa|murid|kelas|piket|ronda|takjil|panitia|penghuni)(?=[^\p{L}]|$)/iu;
-  const MAX_TITLES = 3;
-  const titleKey = titles => `title: ${sameKey(titles.join(' / '))}`;
-  function titlesOf(lines) {
-    if (!lines.length) return [];
-    const first = lines[0], from = lines.findIndex(line => NUMBERED.test(line));
-    if (from >= 1 && from <= MAX_TITLES && lines.length - from >= 2 && lines.slice(from).every(line => NUMBERED.test(line))) return lines.slice(0, from);
-    if (first.endsWith(':')) return [first];
-    return lines.length > 1 && from !== 0 && !first.includes(',') && TITLE_WORD.test(first) ? [first] : [];
+  const MAX_TITLES = 3, MAX_AFTER = 3;
+  function rowsAfter(rows) {
+    const isListed = row => row.numbered || row.bullet, from = rows.findIndex(row => row.numbered);
+    const after = rows.length - [...rows].reverse().findIndex(isListed);
+    if (from < 0 || after - from < 2 || rows.length - after > MAX_AFTER) return [];
+    return rows.slice(from, after).every(isListed) ? rows.slice(after) : [];
+  }
+  function titlesOf(rows) {
+    if (!rows.length) return [];
+    const [first] = rows, from = rows.findIndex(row => row.numbered);
+    if (from >= 1 && from <= MAX_TITLES && rows.length - from >= 2 && rows.slice(from).every(row => row.numbered)) return rows.slice(0, from);
+    if (first.text.endsWith(':')) return [first];
+    return rows.length > 1 && from !== 0 && !first.text.includes(',') && TITLE_WORD.test(first.text) ? [first] : [];
   }
 
   // ---- commas part names, but not a name from its degree or its house: "Suparno, M.Pd", "Pak Slamet, blok C no 5"
@@ -44,13 +108,45 @@ const Reading = (() => {
     return out;
   }
 
+  // "1. Budi 2. Ani 3. Citra": only when the numbers count on.
+  function splitNumbers(line) {
+    const parts = line.split(/\s+(?=\(?\d{1,3}(?:\s*[.)]\s*|\s+)\p{L})/u);
+    const numbers = parts.map(part => Number((part.match(/^\(?(\d{1,3})(?!\d)/) || [])[1]));
+    return numbers.every((n, i) => n === numbers[0] + i) ? parts : [line];
+  }
+
+  // With all names on one line "/", " - " and "dan" part them too. In a longer list "Pak Slamet / Bu Slamet" is one house, one turn.
+  const PARTS_ONE_LINE = /\s*[/|]\s*|\s+(?:[-–—•·+&]|dan|sama)\s+/gi;
+  function splitRows(texts) {
+    const lines = texts.flatMap(splitNumbers).map(line => line.replace(/;/g, ','));
+    const parted = lines.length === 1 ? [tidy(lines[0]).replace(PARTS_ONE_LINE, ', ')] : lines;
+    return parted.map(tidy).flatMap(splitNames);
+  }
+
   // answers: { 'budi': 'same' | 'different' } for names that are in the list more than once,
-  // and { 'title: ...': 'name' } when what looks like a title is a person after all.
+  // and { 'title: ...': 'name' } when a line that was left out is a person after all, 'no' when it is none and that was asked.
   // Gives names (each one unique), and the problems to tell.
   function readNames(text, answers = {}) {
-    const written = text.split(/\r\n|\r|\n/).filter(line => /[\p{L}\p{N}]/u.test(tidy(line)));
-    const titles = titlesOf(written.map(clean)), key = titleKey(titles), left = titles.length && answers[key] !== 'name' ? titles.length : 0;
-    const lines = written.slice(left).map(tidy).flatMap(splitNames);
+    const rows = text.split(LINE_BREAK).map(readRow).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
+    const problems = [], left = new Set();
+    // Left out and told once; one that ends in ":" is a title for sure, so nothing is said about it.
+    const leaveOut = (type, out) => {
+      const texts = out.map(row => row.text), key = `${type}: ${sameKey(texts.join(' / '))}`;
+      if (answers[key] === 'name') return;
+      for (const row of out) left.add(row);
+      const isSure = answers[key] === 'no' || (texts.length === 1 && texts[0].endsWith(':')) || problems.some(p => p.key === key);
+      if (!isSure) problems.push({ type, texts, key });
+    };
+    const list = rows.filter(row => !row.talk && !row.nameless), after = rowsAfter(list), titles = titlesOf(list.filter(row => !after.includes(row)));
+    if (titles.length) leaveOut('title', titles);
+    for (const row of rows) {
+      if (row.nameless) { left.add(row); problems.push({ type: 'nameless', text: row.text }); }
+      else if (row.talk) leaveOut('talk', [row]);
+      else if (after.includes(row)) leaveOut('unnumbered', [row]);
+    }
+    const texts = rows.filter(row => !left.has(row)).map(row => row.text);
+    const hasSexes = texts.length >= 3 && texts.every(line => SEX.test(line)); // the L/P column of a sheet, copied without its tabs
+    const lines = splitRows(hasSexes ? texts.map(line => line.replace(SEX, '')) : texts);
 
     const seen = new Set();
     const all = lines.filter(name => {
@@ -58,9 +154,7 @@ const Reading = (() => {
       seen.add(key);
       return !(again && answers[key] === 'same');
     });
-    const kept = all.slice(0, MAX_NAMES), problems = [];
-    // One that ends in ":" is a title for sure, so nothing is said about it.
-    if (left && !(left === 1 && titles[0].endsWith(':'))) problems.push({ type: 'title', titles, key });
+    const kept = all.slice(0, MAX_NAMES);
     if (all.length > MAX_NAMES) problems.push({ type: 'tooManyNames', max: MAX_NAMES });
 
     const count = new Map();
@@ -77,7 +171,7 @@ const Reading = (() => {
     for (const [key, times] of count) {
       if (times > 1 && answers[key] !== 'different') problems.push({ type: 'sameName', key, name: kept.find(n => sameKey(n) === key), count: times });
     }
-    if (names.length === 1) problems.push({ type: 'oneName' });
+    if (names.length === 1) problems.push({ type: 'oneName', isLong: /[^\p{L}]/u.test(names[0]) });
     return { names, problems };
   }
 
@@ -195,7 +289,7 @@ const Reading = (() => {
   // lineAt in a problem is the line's place in the text, so that a tap on an answer can rewrite that line.
   function readRules(text, people, slots, unit) {
     const rules = [], problems = [], outside = new Set(), inside = new Set(slots.map(s => s.key));
-    text.split(/\r\n|\r|\n/).forEach((raw, lineAt) => {
+    text.split(LINE_BREAK).forEach((raw, lineAt) => {
       const line = tidy(raw);
       if (!line) return;
       const read = readLine(line, people, unit);
@@ -227,8 +321,6 @@ const Reading = (() => {
   }
 
   // ---- writing lines, for what is answered by a tap: the text stays the only place where rules are kept
-  const LINE_BREAK = /\r\n|\r|\n/;
-
   const writeRule = (person, only, days, unit) => `${person} ${only ? 'cuma bisa' : 'ga bisa'} ${sayKeys(days, unit)}`;
 
   // "Budi yang mana?" is answered: that line gets the whole name, the rest stays as it was typed.

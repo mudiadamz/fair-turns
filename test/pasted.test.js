@@ -16,7 +16,7 @@ test('a title gets no turn, says so, and one tap makes it a person', () => {
   assert.deepEqual(names(pasted), ['Pak Slamet', 'Pak Agus (blok B)', 'Pak RT']);
   assert.deepEqual(said(pasted), ['"DAFTAR WARGA RT 05" kayaknya judul, jadi ga ikut giliran.']);
   let input = { ...Planner.freshInput(), names: pasted };
-  input = Planner.dropOldAnswers(Planner.titleIsName(input, readNames(pasted).problems[0].key));
+  input = Planner.dropOldAnswers(Planner.answerLine(input, readNames(pasted).problems[0].key, 'name'));
   const { setup, nameProblems } = Planner.schedule(input);
   assert.deepEqual([setup.people.length, setup.people[0], nameProblems], [4, TITLE, []]);
   assert.deepEqual(Planner.dropOldAnswers({ ...input, names: 'Andi\nBudi' }).answers, {});

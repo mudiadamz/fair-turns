@@ -21,13 +21,18 @@ const Words = (() => {
   // Ten names are read, seventy are not.
   const some = people => (people.length <= 10 ? people.join(', ') : `${people.slice(0, 5).join(', ')}, dan ${people.length - 5} lagi`);
 
+  const quoted = texts => texts.map(text => `"${text}"`).join(', ');
+
   const SAY = {
-    oneName: () => 'Baru satu nama. Tambah minimal satu lagi.',
+    oneName: p => (p.isLong ? 'Baru kebaca satu nama. Tulis satu nama satu baris.' : 'Baru satu nama. Tambah minimal satu lagi.'),
     noDays: () => 'Pilih harinya dulu.',
     tooManyNames: p => `Maksimal ${p.max} nama. Yang dipakai ${p.max} pertama.`,
     sameName: p => `Ada ${p.count} ${p.name}. Orangnya sama?`,
     sameNames: p => `${p.names.length} nama ditulis lebih dari sekali: ${p.names.slice(0, 3).join(', ')}, dan ${p.names.length - 3} lagi. Orangnya sama?`,
-    title: p => `${p.titles.map(t => `"${t}"`).join(', ')} kayaknya judul, jadi ga ikut giliran.`,
+    title: p => `${quoted(p.texts)} kayaknya judul, jadi ga ikut giliran.`,
+    talk: p => `${quoted(p.texts)} kayaknya bukan nama, jadi ga ikut giliran.`,
+    unnumbered: p => `${quoted(p.texts)} ga pakai nomor kayak yang lain, jadi belum ikut giliran.`,
+    nameless: p => `Ada yang jawab "${p.text}", tapi namanya ga kebaca. Tulis namanya ya.`,
     twoPeople: p => `Satu baris satu orang ya. "${p.name}" tulis di baris sendiri-sendiri.`,
     eve: p => `Malam ${p.night} itu ${p.eve} malam. Kalau maksudnya itu, tulis: ${p.instead}`,
     whichOne: p => `${p.name} yang mana?`,
@@ -40,6 +45,7 @@ const Words = (() => {
     short: (p, unit) => `${Turns(p.slots, unit)} kurang ${p.missing} orang.`,
     leftOut: p => `${p.people.length} orang belum kebagian: ${some(p.people)}.`,
     uneven: (p, unit) => `${some(p.people)} kebagian ${p.most} kali, yang lain ada yang ${p.least ? p.least + ' kali' : 'belum kebagian'}, soalnya banyak yang ga bisa ${turns(p.slots, unit)}.`,
+    fewDays: (p, unit) => `${some(p.people)} cuma kebagian ${p.count} kali, soalnya cuma bisa ${turns(p.slots, unit)}.`,
   };
   const say = (problem, unit = 'weekday') => SAY[problem.type](problem, unit);
 

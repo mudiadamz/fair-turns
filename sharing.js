@@ -132,6 +132,50 @@ const Sharing = (() => {
   // Same people, days and number, other rules: the schedule on screen stays, with the fewest changes.
   const mend = (setup, plan, cannot = nobodyBlocked) => (setup.people.length && setup.slots.length ? repair(setup, plan, cannot) : plan);
 
+  // ---- the list of names changed: the same people stay where they were
+  // Who is who in two lists: { old name -> new name }. A name that is gone and one that came in the same place are one person,
+  // written better, or someone who takes over.
+  function pairNames(old, now) {
+    const inOld = new Set(old), inNow = new Set(now), to = new Map();
+    const strangers = (list, known) => { // by the known name they stand after
+      const found = new Map();
+      let after = null;
+      for (const name of list) {
+        if (known.has(name)) after = name;
+        else found.set(after, [...(found.get(after) || []), name]);
+      }
+      return found;
+    };
+    for (const name of old) if (inNow.has(name)) to.set(name, name);
+    const came = strangers(now, inOld);
+    for (const [after, names] of strangers(old, inNow)) names.forEach((name, i) => { if ((came.get(after) || [])[i]) to.set(name, came.get(after)[i]); });
+    return to;
+  }
+
+  // How often someone's turns lie one or two apart: lower is better.
+  const closeness = plan => plan.reduce((sum, names, d) => sum + names.reduce((n, p) => (
+    n + (d > 0 && plan[d - 1].includes(p) ? 3 : 0) + (d > 1 && plan[d - 2].includes(p) ? 1 : 0)), 0), 0);
+
+  // was: { people, plan } of the same days and number. Gives { plan, moves }, or null when it is another list altogether.
+  const TRIES = 12, SMALL = 3000;
+  function carry(setup, was, cannot = nobodyBlocked, random = Math.random) {
+    const { slots } = setup, to = pairNames(was.people, setup.people), stayed = was.people.filter(p => to.get(p) === p).length;
+    if (stayed * 2 < Math.min(was.people.length, setup.people.length)) return null;
+    const now = was.plan.map(names => names.filter(p => to.has(p)).map(p => to.get(p))), people = shuffled(setup.people, random);
+    // Several schedules change equally little. With more than one turn each, take one that keeps a person's turns apart.
+    const once = isOnceEach(setup), tries = once || people.length * slots.length * placesPerSlot(setup) > SMALL ? 1 : TRIES;
+    let best = null;
+    for (let i = 0; i < tries; i++) {
+      const order = once ? slots.map((_, d) => d) : shuffled(slots.map((_, d) => d), random), plan = [];
+      repair({ ...setup, people, slots: order.map(d => slots[d]) }, order.map(d => now[d]), cannot).forEach((names, k) => { plan[order[k]] = names; });
+      const close = closeness(plan);
+      if (!best || close < best.close) best = { plan, close };
+    }
+    const known = new Set(to.values());
+    return { plan: best.plan, moves: movesBetween({ slots, people: setup.people.filter(p => known.has(p)) }, now, best.plan) };
+  }
+  const isOnlyRenamed = (old, now) => old.length === now.length && pairNames(old, now).size === old.length;
+
   // Who changed place between two plans: [{ person, from: [slots], to: [slots] }]
   function movesBetween({ people, slots }, before, after) {
     return people.map(person => ({
@@ -147,6 +191,7 @@ const Sharing = (() => {
     return turns;
   }
 
+  const MAX_REASONS = 3;
   // What has to be told about a plan, as facts; words.js says them.
   function findings(setup, plan, cannot = nobodyBlocked) {
     const { people, slots } = setup, once = isOnceEach(setup), found = [];
@@ -174,12 +219,19 @@ const Sharing = (() => {
     if (able.length && most - least >= 2) {
       // Someone with far fewer turns cannot take over any of these days, or the plan would be fairer.
       const top = able.filter(p => turns.get(p) === most), few = able.filter(p => turns.get(p) <= most - 2);
-      const days = slots.filter((s, d) => plan[d].some(p => top.includes(p)) && few.some(p => cannot(p, s.key)));
-      found.push({ type: 'uneven', people: top, most, least, slots: days });
+      const canOn = p => slots.filter(s => !cannot(p, s.key));
+      const own = new Map(); // people who have a turn on every day they can: that is the reason, not the others
+      for (const p of few) if (turns.get(p) === canOn(p).length) own.set(String(canOn(p).map(s => s.key)), [...(own.get(String(canOn(p).map(s => s.key))) || []), p]);
+      const isOwn = [...own.values()].flat().length === few.length && own.size <= MAX_REASONS;
+      if (isOwn) for (const names of own.values()) found.push({ type: 'fewDays', people: names, count: turns.get(names[0]), slots: canOn(names[0]) });
+      else {
+        const days = slots.filter((s, d) => plan[d].some(p => top.includes(p)) && few.some(p => cannot(p, s.key)));
+        found.push({ type: 'uneven', people: top, most, least, slots: days });
+      }
     }
     return found;
   }
 
-  return { WEEKDAYS, KINDS, slotLabel, sayKeys, weekdaySlots, numberedSlots, isOnceEach, share, mend, movesBetween, countTurns, findings };
+  return { WEEKDAYS, KINDS, slotLabel, sayKeys, weekdaySlots, numberedSlots, isOnceEach, share, mend, carry, isOnlyRenamed, movesBetween, countTurns, findings };
 })();
 if (typeof module !== 'undefined') module.exports = Sharing;

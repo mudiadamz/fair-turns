@@ -32,29 +32,56 @@ const Planner = (() => {
   const stepCount = (count, by) => Math.max(1, Math.min(MAX_COUNT, count + by));
   const toggleDay = (days, key) => (days.includes(key) ? days.filter(d => d !== key) : [...days, key].sort((a, b) => a - b));
 
-  // The schedule for this input. `current` is the one on screen: it stays as long as nothing it hangs on has changed,
-  // it is mended when only the rules did, and it is drawn anew for other names, days or numbers, or when `again` is set.
+  // Schedules made before, newest first, so that a look at another kind, or a day tapped on and off, brings the same one back.
+  // Of each kind the newest always stays.
+  const MAX_PAST = 12;
+  const remember = (past, made) => [made, ...past.filter(p => p.setupKey !== made.setupKey && !(p.typing && p.turnsKey === made.turnsKey))]
+    .filter((p, i, all) => i < MAX_PAST || all.findIndex(q => q.kind === p.kind) === i);
+
+  // A list that grows by a name or two at a time is still being typed: drawn anew, or the turns would follow the order of typing.
+  const FEW_NAMES = 3, TYPED_AT_ONCE = 2;
+
+  // The schedule for this input. `current` is the one on screen, with the ones before it in `past`. In this order:
+  // made before for the same names, days and number: that one, mended when the rules changed;
+  // other names: the last one of this kind, with the fewest moves; else, or when `again` is set, a new draw.
   function schedule(input, current = null, { again = false, random = Math.random } = {}) {
-    const { unit } = S.KINDS[input.kind], choice = input.choices[input.kind];
+    const { kind } = input, { unit } = S.KINDS[kind], choice = input.choices[kind];
     const slots = choice.days ? S.weekdaySlots(choice.days) : S.numberedSlots(unit, choice.count);
     const { names: people, problems: nameProblems } = R.readNames(input.names, input.answers);
     const { rules, problems: ruleProblems, cannot } = R.readRules(input.rules, people, slots, unit);
     const setup = { people, slots, perTurn: perTurnNow(choice.perTurn, people.length) };
-    const setupKey = JSON.stringify([unit, slots.map(s => s.key), setup.perTurn, people]);
+    const turnsKey = JSON.stringify([kind, slots.map(s => s.key), setup.perTurn]), setupKey = JSON.stringify([turnsKey, people]);
     const rulesKey = JSON.stringify(rules.map(({ person, only, days }) => [person, only, days]));
 
-    const base = { unit, setup, setupKey, rulesKey, nameProblems, ruleProblems, plan: null, moves: [], findings: [] };
+    const past = (current && current.past) || [];
+    const base = { unit, setup, setupKey, rulesKey, nameProblems, ruleProblems, plan: null, moves: [], findings: [], past };
     if (people.length < 2 || !slots.length) return base;
 
-    const same = current && current.plan && current.setupKey === setupKey && !again;
-    let plan;
-    if (!same) plan = S.share(setup, cannot, random);
-    else if (current.rulesKey === rulesKey) plan = current.plan;
-    else plan = S.mend(setup, current.plan, cannot);
-    // What moved is told until the next change, not only until the next look at the same schedule.
-    const moves = !same ? [] : plan === current.plan ? current.moves : S.movesBetween(setup, current.plan, plan);
-    return { ...base, plan, moves, findings: S.findings(setup, plan, cannot) };
+    const onScreen = current && current.plan && current.setupKey === setupKey ? current : null;
+    const same = again ? null : onScreen || past.find(p => p.setupKey === setupKey);
+    const kin = same || again ? null : past.find(p => p.turnsKey === turnsKey);
+    let plan, moves = [], typing = false;
+    if (same && same.rulesKey === rulesKey) {
+      // What moved is told until the next change, not only until the next look at the same schedule.
+      ({ plan, typing = false } = same);
+      if (same === onScreen) ({ moves } = same);
+    } else if (same) {
+      plan = S.mend(setup, same.plan, cannot);
+      moves = S.movesBetween(setup, same.plan, plan);
+    } else {
+      typing = !again && (kin ? Boolean(kin.typing) && Math.abs(people.length - kin.people.length) <= TYPED_AT_ONCE : people.length <= FEW_NAMES);
+      const carried = kin && (!kin.typing || S.isOnlyRenamed(kin.people, people)) ? S.carry(setup, kin, cannot, random) : null;
+      if (carried) ({ plan, moves } = carried);
+      else plan = S.share(setup, cannot, random);
+    }
+    return {
+      ...base, plan, moves, typing, findings: S.findings(setup, plan, cannot),
+      past: remember(past, { kind, turnsKey, setupKey, rulesKey, people, plan, typing }),
+    };
   }
+
+  // Sent or copied: the list was finished, so from now on names that come or go move as few others as can be.
+  const settle = shown => ({ ...shown, typing: false, past: shown.past.map(p => (p.setupKey === shown.setupKey ? { ...p, typing: false } : p)) });
 
   // ---- names that are in the list more than once
   const MANY_SAME = 3;
@@ -69,7 +96,8 @@ const Planner = (() => {
 
   const answerSame = (input, keys, answer) => ({ ...input, answers: { ...input.answers, ...Object.fromEntries(keys.map(key => [key, answer])) } });
 
-  const titleIsName = (input, key) => ({ ...input, answers: { ...input.answers, [key]: 'name' } });
+  // A line that was left out: 'name' when it is a person after all, 'no' when it is not.
+  const answerLine = (input, key, answer) => ({ ...input, answers: { ...input.answers, [key]: answer } });
 
   // An answer goes when its name is no longer there twice, or its title is gone, so that it never decides about another list later.
   function dropOldAnswers(input) {
@@ -89,12 +117,14 @@ const Planner = (() => {
 
   // ---- kept on the phone
   const isUntouched = input => JSON.stringify({ ...input, kind: '' }) === JSON.stringify({ ...freshInput(), kind: '' });
-  const keep = (input, { plan, setupKey, rulesKey }) => JSON.stringify({ input, plan, setupKey, rulesKey });
+  // An emptied page keeps no names, though the last schedules are still there until it is closed.
+  const keep = (input, { plan, setupKey, rulesKey, past }) => JSON.stringify({ input, plan, setupKey, rulesKey, past: isUntouched(input) ? [] : past });
+  const isPlan = plan => Array.isArray(plan) && plan.every(Array.isArray);
 
   // What was kept, or an empty page when there is nothing or it cannot be read.
   function restore(text, options) {
     try {
-      const { input: saved, plan, setupKey, rulesKey } = JSON.parse(text), input = freshInput();
+      const { input: saved, plan, setupKey, rulesKey, past } = JSON.parse(text), input = freshInput();
       if (!input.choices[saved.kind] || typeof saved.names !== 'string' || typeof saved.rules !== 'string') throw new Error('not ours');
       Object.assign(input, { kind: saved.kind, names: saved.names, rules: saved.rules, answers: { ...saved.answers } });
       for (const [kind, choice] of Object.entries(input.choices)) {
@@ -104,8 +134,8 @@ const Planner = (() => {
         if (choice.days) choice.days = S.WEEKDAYS.map((_, key) => key).filter(key => was.days.includes(key));
         else choice.count = stepCount(Math.trunc(was.count) || 1, 0);
       }
-      const whole = Array.isArray(plan) && plan.every(Array.isArray);
-      return { input, shown: schedule(input, whole ? { plan, setupKey, rulesKey, moves: [] } : null, options) };
+      const before = (Array.isArray(past) ? past : []).filter(p => p && isPlan(p.plan) && Array.isArray(p.people)).map(p => ({ ...p, typing: false }));
+      return { input, shown: schedule(input, { plan: isPlan(plan) ? plan : null, setupKey, rulesKey, moves: [], past: before }, options) };
     } catch {
       const input = freshInput();
       return { input, shown: schedule(input) };
@@ -113,8 +143,8 @@ const Planner = (() => {
   }
 
   return {
-    MAX_TITLE, MAX_COUNT, freshInput, withExample, isExample, titleOf, mostPerTurn, perTurnNow, stepPerTurn, stepCount, toggleDay, schedule,
-    groupSame, answerSame, titleIsName, dropOldAnswers, blockedDays, blockDays, chooseWho, isUntouched, keep, restore,
+    MAX_TITLE, MAX_COUNT, freshInput, withExample, isExample, titleOf, mostPerTurn, perTurnNow, stepPerTurn, stepCount, toggleDay, schedule, settle,
+    groupSame, answerSame, answerLine, dropOldAnswers, blockedDays, blockDays, chooseWho, isUntouched, keep, restore,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Planner;

@@ -18,8 +18,9 @@ Di sini tinggal tulis `Budi ga bisa Senin`. Budi pindah, yang lain sebisa mungki
 
 - **Giliran dibagi serata mungkin.** Tidak ada yang kebagian dua kali kalau yang lain masih bisa. Kalau memang tidak bisa rata, dikasih tahu kenapa.
 - **Yang berhalangan tinggal diketuk.** Ketuk namanya di jadwal, pilih harinya. Yang pindah ditandai kuning.
+- **Jadwal lama tidak hilang.** Coba ganti hari atau jenis jadwalnya, lalu balikkan: jadwal yang tadi muncul lagi. Ada nama yang ditambah, yang lain sebisa mungkin tetap di harinya.
 - **Siap dikirim ke grup.** Jadwalnya keluar sebagai gambar dan teks.
-- **Daftarnya boleh berantakan.** Nomor urut, judul, dan nomor HP disisihkan. Yang kurang jelas ditanyakan.
+- **Daftarnya boleh berantakan.** Nomor urut, judul, nomor HP, dan nomor induk siswa disisihkan. Yang kurang jelas ditanyakan.
 - **Nama tetap di HP kamu.** Tidak dikirim ke mana pun.
 
 ## Bisa buat apa?

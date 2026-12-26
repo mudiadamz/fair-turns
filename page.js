@@ -53,9 +53,14 @@
     }));
   }
 
+  // Lines that got no turn. All but the last are only told: nothing there waits for an answer.
+  const LEFT_OUT = ['title', 'talk', 'unnumbered'];
   // The taps that answer a message: [what the button says, what it does].
   function answersTo(problem) {
-    if (problem.type === 'title') return [['Itu nama orang', () => { input = Planner.titleIsName(input, problem.key); update(); }]];
+    if (LEFT_OUT.includes(problem.type)) {
+      const answer = how => () => { input = Planner.answerLine(input, problem.key, how); update(); };
+      return [['Itu nama orang', answer('name')], ...(problem.type === 'unnumbered' ? [['Bukan nama', answer('no')]] : [])];
+    }
     if (problem.keys) {
       const answer = how => () => { input = Planner.answerSame(input, problem.keys, how); update(); };
       return [['Sama, hitung sekali', answer('same')], ['Beda orang', answer('different')]];
@@ -77,7 +82,7 @@
     box.dataset.shows = now;
     box.replaceChildren(...problems.map(problem => {
       const note = make('li', Words.say(problem, shown.unit)), answers = answersTo(problem);
-      if (problem.type === 'title') note.className = 'info'; // told, but nothing that waits for an answer
+      if (problem.type === 'title' || problem.type === 'talk') note.className = 'info';
       if (!answers.length) return note;
       const row = make('div', '', 'answers');
       row.append(...answers.map(([label, act]) => {
@@ -310,6 +315,7 @@
   el('wipeNo').addEventListener('click', showWipe);
   el('wipeYes').addEventListener('click', () => {
     input = { ...Planner.freshInput(), kind: input.kind };
+    shown = { ...shown, past: [] };
     fillBoxes();
     el('replaceQuestion').hidden = true;
     update();
@@ -323,6 +329,8 @@
     close: closeDialog,
     ready() {
       update(); // what was typed just before the tap counts too
+      shown = Planner.settle(shown);
+      keep();
       const { setup, plan, unit } = shown;
       return plan && { title: Planner.titleOf(input), slots: setup.slots, plan, unit, address };
     },
