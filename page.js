@@ -345,6 +345,15 @@
   const sample = Planner.withExample(Planner.freshInput());
   el('sampleTitle').textContent = Planner.titleOf(sample);
   showCards(el('sampleCards'), Planner.schedule(sample, null, { random: () => (seed = (seed * 16807) % 2147483647) / 2147483647 }));
+  // Typed or pasted before this script ran: kept, under the names of last time if there are any.
+  const early = ['names', 'rules'].filter(id => el(id).value.trim() && el(id).value.trim() !== input[id].trim());
+  for (const id of early) input = { ...input, [id]: input[id].trim() ? `${input[id].trimEnd()}\n${el(id).value}` : el(id).value };
   fillBoxes();
+  el('useExample').hidden = false;
   show(true);
+  if (early.length) {
+    keep();
+    showCount(Reading.readNames(input.names, input.answers).names.length);
+    typingTimer = setTimeout(update, TYPING_PAUSE);
+  }
 })();
