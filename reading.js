@@ -121,6 +121,36 @@ const Reading = (() => {
     return { text: withoutNumbers(line), numbered, bullet: /^\s*[-–—•·◦‣>*]\s/.test(line), talk: !numbered && TALK.test(whole) };
   }
 
+  // ---- weekdays of an old schedule: "Senin" over its names, or "Senin: Budi, Sari"
+  // Only whole names of days: "Min" and "Jum" are nicknames too. A date or an hour may stand behind the day.
+  const PART_WORD = '(?:pagi|siang|sore|malam|malem)';
+  const DAY = `(?:hari )?(?:${PART_WORD} )?(?:hari )?(?:sen[ie]n|selasa|rabu|rebo|k[ae]mis|jumaat|jum ?['’‘\`´]? ?at|sabtu|minggu|ahad)(?![\\p{L}\\p{N}])(?: ${PART_WORD}(?!\\p{L}))?`;
+  const MONTH = '(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun[ie]?|juli?|agustus|agt|agst|ags|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)';
+  const DATE = `(?:[\\s,.()/:–—-]+(?:(?:tgl|tanggal|jam|pukul)[. ]*)?\\d{1,4}(?!\\d)(?:[ ./-]*${MONTH}(?!\\p{L}))?)*`;
+  const DAYS = `${DAY}${DATE}(?:(?: ?(?:[,&/+–—-]|s/d|s\\.d\\.?) ?| (?:dan|sama|atau|sampai|sampe|hingga|sd) | )${DAY}${DATE})*`;
+  const ONLY_DAYS = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[^\\p{L}\\p{N}]*$`, 'iu');
+  const DAY_COLON = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[ .)\\]]*:\\s*(?=.*\\p{L})(.+)$`, 'iu');
+  const DAY_DASH = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[.)\\]]* [–—-] (?=.*\\p{L})(.+)$`, 'iu');
+  const NEXT_DAY = new RegExp(`[\\s,;|/–—-]+(${DAYS}[ .)\\]]*:)`, 'giu'); // "Senin: Budi, Sari / Selasa: Joko" on one line
+  const onlyDays = text => (tidy(text).match(ONLY_DAYS) || [])[1];
+
+  // Days become rows of their own. day: 'line' was a whole line, 'label' stood before names or beside one.
+  function partDays(rows) {
+    const hasDashes = rows.filter(row => !row.talk && !onlyDays(row.text) && DAY_DASH.test(tidy(row.text))).length > 1;
+    const part = row => {
+      if (row.nameless || row.day) return [row];
+      const text = tidy(row.text), whole = onlyDays(text);
+      if (whole) return [{ ...row, text: whole, talk: false, day: row.cell ? 'label' : 'line' }];
+      // "Malam Minggu: Budi" looks like a greeting ("malam min"), other talk stays talk.
+      const label = (!row.talk || TALK.test(text)) && (text.match(DAY_COLON) || (hasDashes && text.match(DAY_DASH)));
+      if (!label) return [row];
+      const [first, ...others] = label[2].replace(NEXT_DAY, '\n$1').split('\n'), numbered = row.numbered || NUMBERED.test(first);
+      const talk = TALK.test(first) || (hasRefusal(first) && excuseWords(first).every(isFiller)); // "Minggu: libur"
+      return [{ text: label[1], day: 'label' }, { ...row, text: first, numbered, talk }, ...others.flatMap(next => part({ ...row, text: next }))];
+    };
+    return rows.flatMap(part);
+  }
+
   // ---- a table out of a sheet: one column has the names, the others (class, town) are no part of them
   const NAME_HEAD = /^nama(?=[^\p{L}]|$)(?!.*(?:ayah|ibu|ortu|orang ?tua|wali|sekolah|kelas))/iu;
   const OTHER_HEAD = /^(?:no|nomor|nisn?|nip|nik|npm|nim|kelas|l\/p|jk|jenis kelamin|alamat|kota|nama .*)[.:]?$/i;
@@ -147,6 +177,12 @@ const Reading = (() => {
         if (cells[column]) return [{ ...row, text: cells[column] }];
         return words.some(hasLetters) ? [noName] : [];
       }
+      if (isFull(words) && onlyDays(words[0])) { // "Senin", "Budi", "Sari" side by side
+        if (words.every(onlyDays)) return [{ ...row, text: words.join(', ') }];
+        const others = words.slice(1), isName = cell => isNameCell(tidy(cell)) && !onlyDays(cell), found = others.filter(isName);
+        return [{ text: words[0], cell: true }, ...(found.length ? [{ ...row, text: found.map(tidy).join(', ') }] : []),
+          ...others.filter(cell => !isName(cell) && hasLetters(cell)).map(text => ({ text, cell: true }))];
+      }
       if (isFull(cells) && cells.some(cell => OTHER_HEAD.test(cell))) return [noName];
       const name = cells.find(isNameCell) || cells.find(hasLetters);
       if (!name && !words.every(cell => CLASS.test(cell))) return [row];
@@ -158,11 +194,16 @@ const Reading = (() => {
   // ---- lines around the names that are no person: "DAFTAR WARGA RT 05" above, a line without a number under a numbered list
   const TITLE_WORD = /(^|[^\p{L}])(daftar|nama|jadwal|list|absen|absensi|peserta|anggota|warga|siswa|murid|kelas|piket|ronda|takjil|panitia|penghuni)(?=[^\p{L}]|$)/iu;
   const MAX_TITLES = 3, MAX_AFTER = 3;
-  function rowsAfter(rows) {
+  function rowsAfter(all) {
+    const rows = all.filter(row => !row.day || row.numbered || row.bullet);
     const isListed = row => row.numbered || row.bullet, from = rows.findIndex(row => row.numbered);
     const after = rows.length - [...rows].reverse().findIndex(isListed);
     if (from < 0 || after - from < 2 || rows.length - after > MAX_AFTER) return [];
-    return rows.slice(from, after).every(isListed) ? rows.slice(after) : [];
+    const listed = rows.slice(from, after), found = rows.slice(after);
+    if (!found.length || !listed.every(isListed) || listed.every(row => row.day)) return [];
+    // Under one more day of the schedule stand its names, numbered or not. A day under a list without days is the date of a letter.
+    const at = all.indexOf(found[0]) - 1;
+    return all[at].day && all.slice(0, at).some(row => row.day) ? [] : found;
   }
   function titlesOf(rows) {
     if (!rows.length) return [];
@@ -206,7 +247,7 @@ const Reading = (() => {
   // and { 'title: ...': 'name' } when a line that was left out is a person after all, 'no' when it is none and that was asked.
   // Gives names (each one unique), and the problems to tell.
   function readNames(text, answers = {}) {
-    const rows = readRows(text.split(LINE_BREAK)).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
+    const rows = partDays(readRows(text.split(LINE_BREAK))).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
     const problems = [], left = new Set();
     // Left out and told once; one that ends in ":" is a title for sure, so nothing is said about it.
     const leaveOut = (type, out) => {
@@ -216,16 +257,27 @@ const Reading = (() => {
       const isSure = answers[key] === 'no' || (texts.length === 1 && texts[0].endsWith(':')) || problems.some(p => p.key === key);
       if (!isSure) problems.push({ type, texts, key });
     };
-    const list = rows.filter(row => !row.talk && !row.nameless && !row.cell), after = rowsAfter(list), titles = titlesOf(list.filter(row => !after.includes(row)));
+    // All days in one message. Its answer brings back the whole lines; a label before names is never a person, so alone it has no key.
+    const leaveOutDays = () => {
+      const found = rows.filter(row => row.day), lines = found.filter(row => row.day === 'line');
+      const key = lines.length ? `days: ${[...new Set(lines.map(row => sameKey(row.text)))].join(' / ')}` : undefined;
+      const out = key && answers[key] === 'name' ? found.filter(row => row.day === 'label') : found;
+      for (const row of out) left.add(row);
+      const texts = out.map(row => row.text).filter((day, i, all) => all.findIndex(other => sameKey(other) === sameKey(day)) === i);
+      if (texts.length) problems.push({ type: 'days', texts, ...(key && out === found ? { key } : {}) });
+    };
+    const list = rows.filter(row => !row.talk && !row.nameless && !row.cell), after = rowsAfter(list);
+    const titles = titlesOf(list.filter(row => !after.includes(row) && (!row.day || row.numbered))).filter(row => !row.day);
     if (titles.length) leaveOut('title', titles);
-    const beside = rows.filter(row => row.cell);
+    leaveOutDays();
+    const beside = rows.filter(row => row.cell && !row.day);
     if (beside.length) leaveOut('talk', beside);
     for (const row of rows) {
       if (row.nameless) { left.add(row); problems.push({ type: 'nameless', text: row.text }); }
       else if (row.talk) leaveOut('talk', [row]);
       else if (after.includes(row)) leaveOut('unnumbered', [row]);
     }
-    const texts = rows.filter(row => !left.has(row)).map(row => row.text);
+    const texts = rows.filter(row => !left.has(row)).map(row => (row.day ? row.text.replace(/,(?= ?(?:tgl|tanggal|jam|pukul|\d))/gi, '') : row.text)); // "Senin, 28 Desember" is one
     const hasSexes = texts.length >= 3 && texts.every(line => SEX.test(line)); // the L/P column of a sheet, copied without its tabs
     const lines = splitRows(hasSexes ? texts.map(line => line.replace(SEX, '')) : texts);
 
@@ -233,7 +285,7 @@ const Reading = (() => {
     const all = lines.filter(name => {
       const key = sameKey(name), again = seen.has(key);
       seen.add(key);
-      return !(again && answers[key] === 'same');
+      return !(again && (answers[key] === 'same' || onlyDays(name))); // a day is never two people
     });
     const kept = all.slice(0, MAX_NAMES);
     if (all.length > MAX_NAMES) problems.push({ type: 'tooManyNames', max: MAX_NAMES });

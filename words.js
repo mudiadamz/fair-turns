@@ -31,6 +31,7 @@ const Words = (() => {
     sameNames: p => `${p.names.length} nama ditulis lebih dari sekali: ${p.names.slice(0, 3).join(', ')}, dan ${p.names.length - 3} lagi. Orangnya sama?`,
     title: p => `${quoted(p.texts)} kayaknya judul, jadi ga ikut giliran.`,
     talk: p => `${quoted(p.texts)} kayaknya bukan nama, jadi ga ikut giliran.`,
+    days: p => `${quoted(p.texts)} itu nama hari, jadi ga ikut giliran.`,
     unnumbered: p => `${quoted(p.texts)} ga pakai nomor kayak yang lain, jadi belum ikut giliran.`,
     nameless: p => `Ada yang jawab "${p.text}", tapi namanya ga kebaca. Tulis namanya ya.`,
     twoPeople: p => `Satu baris satu orang ya. "${p.name}" tulis di baris sendiri-sendiri.`,

@@ -54,9 +54,10 @@
   }
 
   // Lines that got no turn. All but the last are only told: nothing there waits for an answer.
-  const LEFT_OUT = ['title', 'talk', 'unnumbered'];
+  const LEFT_OUT = ['title', 'days', 'talk', 'unnumbered'];
   // The taps that answer a message: [what the button says, what it does].
   function answersTo(problem) {
+    if (problem.type === 'days' && !problem.key) return []; // only labels before names: nobody to bring back
     if (LEFT_OUT.includes(problem.type)) {
       const answer = how => () => { input = Planner.answerLine(input, problem.key, how); update(); };
       return [['Itu nama orang', answer('name')], ...(problem.type === 'unnumbered' ? [['Bukan nama', answer('no')]] : [])];
@@ -82,7 +83,7 @@
     box.dataset.shows = now;
     box.replaceChildren(...problems.map(problem => {
       const note = make('li', Words.say(problem, shown.unit)), answers = answersTo(problem);
-      if (problem.type === 'title' || problem.type === 'talk') note.className = 'info';
+      if (['title', 'days', 'talk'].includes(problem.type)) note.className = 'info';
       if (!answers.length) return note;
       const row = make('div', '', 'answers');
       row.append(...answers.map(([label, act]) => {
