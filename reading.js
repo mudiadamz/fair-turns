@@ -417,7 +417,9 @@ const Reading = (() => {
   const NOT = '(?:ga|gak|gk|g|ngga|nggak|engga|enggak|tidak|tdk|ndak|tak)';
   const CANNOT = `(?:i[zj]in )?(?:${NOT} ?(?:bisa|bs)|libur|berhalangan)|i[zj]in|jangan`;
   const ONLY = 'bisanya(?: (?:cuma|cuman|hanya))?|(?:cuma|cuman|hanya) (?:bisa|bs)';
-  const RULE_WORD = new RegExp(`(^|\\s)(?:(${CANNOT})|(${ONLY}))(?=[\\s,:]|$)`, 'g');
+  // "Budi bisa semua kecuali Senin" is "Budi ga bisa Senin". "Ga bisa kecuali Senin" has two rule words, so it is not read.
+  const EXCEPT = '(?:(?:bisa|bs) (?:(?:semua|(?:se)?tiap)(?: (?:hari|pekan|minggu))? )?)?kecuali';
+  const RULE_WORD = new RegExp(`(^|\\s)(?:(${CANNOT}|${EXCEPT})|(${ONLY}))(?=[\\s,:]|$)`, 'g');
   const trimEnds = text => text.replace(/^[\s,:=-]+|[\s,:=-]+$/g, '');
 
   function readLine(line, people, unit) {
@@ -449,12 +451,27 @@ const Reading = (() => {
   // Every text has one way to be such a list, and it has an end: else a long line takes for ever.
   // "Min" behind a comma is a day only when the first day was short too: "Sari ga bisa Senin, Min" can be two people.
   const DAY_LIST = `(?:${SHORT_DAY}(?:${NEXT}(?:${SHORT_DAY}|${LONG_DAY})){0,30}|${LONG_DAY}(?:${NEXT}${LONG_DAY}){0,30})`;
-  const NOTE_WORDS = `(?:${CANNOT}|${ONLY}|${NOT} (?:ikut|hadir|mau)|absen|cuti|sakit|halangan|bisa(?= ${DAY_LIST}))(?=[^\\p{L}]|$)`;
-  const HAS_NOTE = new RegExp(`(?:^|[^\\p{L}])${NOTE_WORDS}`, 'iu');
+  const TO_THE_DAYS = `[ :,-]*(?:(?:pas|tiap|setiap) )?${DAY_LIST}`;
+  const noteWords = except => `(?:${CANNOT}|${except}|${ONLY}|${NOT} (?:ikut|hadir|mau)|absen|cuti|sakit|halangan|bisa(?= ${DAY_LIST}))(?=[^\\p{L}]|$)`;
+  const HAS_NOTE = new RegExp(`(?:^|[^\\p{L}])${noteWords(EXCEPT)}`, 'iu');
+  // Without brackets "kecuali" needs a day behind it: "Yang piket kecuali Budi" is no note.
+  const NOTE_WORDS = noteWords(`${EXCEPT}(?=${TO_THE_DAYS})`);
+  const isForAll = before => /(?:^|[^\p{L}])(?:semua(?:nya)?|(?:se)?tiap)(?!\p{L})/iu.test(before.split(/[,;/|]/).pop()); // "Semua ikut kecuali ..."
+  const hasExcept = text => /(?:^|[^\p{L}])kecuali(?!\p{L})/iu.test(text);
   const GAP = '[\\s,:=(–—-]{1,5}';
-  const noteBeside = tail => new RegExp(`(${GAP}${DAY_LIST})?${GAP}(${NOTE_WORDS})([ :,-]*(?:(?:pas|tiap|setiap) )?${DAY_LIST}`
+  const noteBeside = tail => new RegExp(`(${GAP}${DAY_LIST})?${GAP}(${NOTE_WORDS})(${TO_THE_DAYS}`
     + `(?= ?(?:$|[,;/|)&+•·–—-]| (?:dan|sama|ya|aja|saja|doang|juga|${BECAUSE})(?!\\p{L}))))?(${tail}(?:, ?(?:${BECAUSE}) [^,;/|]*)?)`, 'giu');
   const NOTE_TO_THE_END = noteBeside('.*'), NOTE_IN_A_LIST = noteBeside('(?:(?! (?:dan|sama|[–—•·+&-]) |[,;/|]).)*');
+
+  // "Senin kerja", "Senin": about a day, but can they or can't they? "Minggu Santoso", "Pak Kamis" are people.
+  const ANY_DAY = new RegExp(`(^|[^\\p{L}\\p{N}])(?:${DAY}|weekend(?!\\p{L})|(?:hari|tanggal|tgl|puasa|pekan)[ .]*(?:ke ?-? ?)?\\d{1,3}(?!\\d))`, 'giu');
+  const CALLED_DAY = new RegExp(`(?:^|[^\\p{L}])(?:pak|bu|bapak|ibu|bpk|mas|mbak|bang|kak) ${DAY}`, 'iu');
+  function isAboutDay(text) {
+    const others = text.replace(ANY_DAY, '$1 ');
+    if (others === text || CALLED_DAY.test(text)) return false;
+    const words = others.match(/\p{L}+/gu) || [];
+    return !words.length || words.some(word => /^\p{Ll}/u.test(word) || EXCUSE.has(word.toLowerCase()));
+  }
 
   function markNotes(line, notes, isOneLine) {
     const mark = text => {
@@ -464,12 +481,15 @@ const Reading = (() => {
     };
     const named = text => /[\p{L}\p{N}]/u.test(tidy(text));
     const text = line.replace(/\s*[([]([^()[\]]*)[)\]]/g, (all, inside, at) => {
-      if (!HAS_NOTE.test(inside) || !named(line.slice(0, at))) return all;
-      const pieces = inside.split(/[,;]/), from = pieces.findIndex(piece => HAS_NOTE.test(piece)), ahead = pieces.slice(0, from).join(',');
-      return named(ahead) && !onlyDays(ahead) ? ` (${ahead.trim()})${mark(pieces.slice(from).join(','))}` : mark(inside); // "(RT 05, ga bisa Senin)"
+      const before = line.slice(0, at), isNoted = HAS_NOTE.test(inside);
+      if (!(isNoted || isAboutDay(inside)) || !named(before) || (hasExcept(inside) && isForAll(before))) return all;
+      const pieces = inside.split(/[,;]/), from = Math.max(0, pieces.findIndex(piece => (isNoted ? HAS_NOTE.test(piece) : isAboutDay(piece))));
+      const ahead = pieces.slice(0, from).join(',');
+      if (!named(ahead) || onlyDays(ahead)) return mark(inside);
+      return (isAboutDay(ahead) ? mark(ahead) : ` (${ahead.trim()})`) + mark(pieces.slice(from).join(',')); // "(RT 05, ga bisa Senin)"
     });
     return text.replace(isOneLine || /[,;]/.test(text) ? NOTE_IN_A_LIST : NOTE_TO_THE_END, (all, ahead = '', word, days = '', rest, at) => {
-      if (!named(text.slice(0, at))) return all;
+      if (!named(text.slice(0, at)) || (hasExcept(word) && isForAll(text.slice(0, at)))) return all;
       // "Budi Senin ga bisa" has its day ahead. "Sri Rabu ga bisa Senin" and "Pak Kamis izin" are names.
       const isName = ahead && (days || /(?:^|[\s,;/|.])(?:pak|bu|bapak|ibu|bpk|mas|mbak|bang|kak)$/i.test(text.slice(0, at)));
       return isName ? ahead + mark(word + days + rest) : mark(`${ahead} ${word}${days}${rest}`);

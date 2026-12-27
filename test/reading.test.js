@@ -43,7 +43,7 @@ test('the same name twice: two people until answered', () => {
 });
 
 test('rules: every way to write "ga bisa"', () => {
-  for (const no of ['ga bisa', 'gak bisa', 'nggak bisa', 'enggak bisa', 'tidak bisa', 'tdk bisa', 'g bisa', 'gabisa', 'GA BISA', 'libur', 'berhalangan', 'ga bs']) {
+  for (const no of ['ga bisa', 'gak bisa', 'nggak bisa', 'enggak bisa', 'tidak bisa', 'tdk bisa', 'g bisa', 'gabisa', 'GA BISA', 'libur', 'berhalangan', 'ga bs', 'kecuali', 'bisa kecuali', 'bisa semua kecuali']) {
     const read = weekRules(`Budi ${no} Senin`);
     assert.deepEqual(read.problems, [], no);
     assert.deepEqual(free(read, 'Budi Santoso'), ['Selasa', 'Rabu', 'Kamis', 'Jumat'], no);
@@ -83,6 +83,8 @@ test('rules: days and weeks by number', () => {
   assert.deepEqual(blocked(readRules('Budi ga bisa hari ke-3 sampai 5', people, thirty, 'day'), thirty), [3, 4, 5]);
   assert.deepEqual(blocked(readRules('Budi ga bisa pekan 2', people, four, 'week'), four), [2]);
   assert.deepEqual(blocked(readRules('Budi ga bisa minggu ke 2 & 4', people, four, 'week'), four), [2, 4]);
+  assert.deepEqual(blocked(readRules('Budi kecuali hari 3', people, thirty, 'day'), thirty), [3]);
+  assert.deepEqual(blocked(readRules('Budi kecuali pekan 2', people, four, 'week'), four), [2]);
   const wrong = readRules('Budi ga bisa Senin', people, thirty, 'day');
   assert.deepEqual(wrong.problems.map(p => say(p)), ['Belum kebaca: "Budi ga bisa Senin". Coba tulis: Budi ga bisa hari 3']);
   assert.deepEqual(readRules('Budi ga bisa hari 31', people, thirty, 'day').problems.map(p => say(p)), ['Hari 31 ga ada di jadwal, jadi dilewat.']);
@@ -110,6 +112,7 @@ test('what is wrong is said in the words of the design', () => {
   assert.deepEqual(saidFor('Budi ga bisa'), ['Belum kebaca: "Budi ga bisa". Coba tulis: Budi ga bisa Senin']);
   assert.deepEqual(saidFor('Budi ga bisa Senin, Sari ga bisa Selasa').length, 1);
   assert.deepEqual(saidFor('Budi ga bisa Sabtu\nSari ga bisa Sabtu dan Senin'), ['Sabtu ga ada di jadwal, jadi dilewat.']);
+  assert.deepEqual(saidFor('semua kecuali Budi'), ['Belum kebaca: "semua kecuali Budi". Coba tulis: Budi ga bisa Senin']);
   assert.deepEqual(saidFor('\n  \n'), []);
 });
 

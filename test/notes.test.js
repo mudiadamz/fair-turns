@@ -139,8 +139,52 @@ test('names that begin like an answer stay people', () => {
   for (const talk of ['Siap pak', 'Siap Pak', 'siap laksanakan', 'Nanti malam ya', 'Nanti Malam', 'Siap']) assert.deepEqual(names(`Budi\nSari\n${talk}`), ['Budi', 'Sari'], talk);
 });
 
+test('"kecuali" beside a name is a "ga bisa"', () => {
+  const others = ['Sari', 'Dewi', 'Agus', 'Rina'];
+  for (const [line, ...days] of [['Budi (kecuali Senin)', 0], ['Budi kecuali Senin', 0], ['Budi (kecuali Senin & Rabu)', 0, 2], ['Budi - kecuali hari Senin', 0],
+    ['Budi (bisa kecuali Senin)', 0], ['Budi (bisa semua kecuali Senin)', 0], ['Budi bisa semua hari kecuali Senin', 0], ['1. Budi [Kecuali Senin, Rabu]', 0, 2]]) {
+    assert.deepEqual(rulesOf([line, ...others].join('\n')), [['Budi', ...others], [['Budi', 'not', ...days]], ['noteUsed']], line);
+  }
+  assert.deepEqual(rulesOf('Budi, Sari kecuali Senin, Joko'), [['Budi', 'Sari', 'Joko'], [['Sari', 'not', 0]], ['noteUsed']]);
+  for (const line of ['Budi (kecuali hari 3)', 'Budi kecuali hari 3']) assert.deepEqual(rulesOf(`${line}\nSari`, numberedSlots('day', 9), 'day'), [['Budi', 'Sari'], [['Budi', 'not', 3]], ['noteUsed']], line);
+  for (const line of ['Budi (kecuali pekan 2)', 'Budi kecuali pekan 2']) assert.deepEqual(rulesOf(`${line}\nSari`, numberedSlots('week', 4), 'week'), [['Budi', 'Sari'], [['Budi', 'not', 2]], ['noteUsed']], line);
+
+  const input = inputOf(['Budi (kecuali Senin)', ...others].join('\n'));
+  let shown = Planner.schedule(input);
+  assert.deepEqual(shown.nameProblems.map(p => say(p)), ['Dari daftar nama, ini ikut dipakai: Budi ga bisa Senin.']);
+  for (let i = 0; i < 50; i++) {
+    shown = Planner.schedule(input, shown, { again: true });
+    assert.ok(!turnsOf(shown, 'Budi').includes('Senin'));
+  }
+  const back = Planner.restore(Planner.keep(input, shown));
+  assert.deepEqual([back.input.names, back.shown.plan, back.shown.nameProblems], [input.names, shown.plan, shown.nameProblems]);
+});
+
+test('"kecuali" that is not surely a "ga bisa" is not used', () => {
+  for (const note of ['ga bisa kecuali Senin', '(ga bisa kecuali Senin)', '(kecuali Snin)']) assert.deepEqual(rulesOf(`Budi ${note}\nSari`), [['Budi', 'Sari'], [], ['noteUnused']], note);
+  for (const line of ['semua kecuali Budi', 'Semua ikut kecuali Budi', 'Semua ikut (kecuali Budi)', 'Semua ikut kecuali Senin', 'Setiap hari kecuali Minggu', 'Satu tim kecuali Budi']) {
+    assert.deepEqual(rulesOf(`${line}\nSari\nDewi`), [[line, 'Sari', 'Dewi'], [], []], line);
+  }
+});
+
+test('a note in brackets about a day that is not clear is told, not used', () => {
+  for (const note of ['Senin kerja', 'Senin ada acara', 'Senin', 'Senin & Rabu', 'kerja hari Senin', 'SENIN KERJA', 'weekend kerja', 'hari 3 kerja']) {
+    const shown = Planner.schedule(inputOf(`Budi (${note})\nSari\nDewi\nAgus\nRina`));
+    assert.deepEqual([shown.setup.people, Planner.blockedDays(inputOf(`Budi (${note})\nSari`), shown, 'Budi')], [['Budi', 'Sari', 'Dewi', 'Agus', 'Rina'], []], note);
+    assert.deepEqual(shown.nameProblems.map(p => say(p)), [`Belum dipakai: Budi "${note}". Tulis di kotak "Ada yang ga bisa?" ya, misalnya: Budi ga bisa Senin`], note);
+  }
+  assert.deepEqual([names('Budi (RT 05, Senin kerja)\nSari')[0], notes('Budi (RT 05, Senin kerja)\nSari')], ['Budi (RT 05)', ['Budi (RT 05): Senin kerja']]);
+  assert.deepEqual(rulesOf('Budi (Senin kerja, ga bisa Rabu)\nSari'), [['Budi', 'Sari'], [['Budi', 'not', 2]], ['noteUsed', 'noteUnused']]);
+});
+
+test('brackets without a day, and people named after a day, give no notice', () => {
+  const people = ['Budi (RT 05)', 'Budi (Pak RT)', 'Bu Ani (bendahara)', 'Sari (blok C no 12)', 'Minggu Santoso', 'Sri Rabu', 'Pak Kamis', 'Budi (Minggu Santoso)', 'Slamet (suami Bu Kamis)'];
+  const read = readNames(people.join('\n'));
+  assert.deepEqual([read.names, read.problems, read.notes], [people, [], []]);
+});
+
 test('a very long line is read at once', () => {
   const start = Date.now();
-  for (const piece of ['Senin, 28 ', 'Senin, ', 'min senin ', 'minggu 2 ', 'hari 3, ', 'ga bisa ', 'bisa Senin ', '(', 'izin, ']) readNames(`Budi ga bisa ${piece.repeat(1000)}x\nSari`);
+  for (const piece of ['Senin, 28 ', 'Senin, ', 'min senin ', 'minggu 2 ', 'hari 3, ', 'ga bisa ', 'bisa Senin ', '(', 'izin, ', 'kecuali ', 'kecuali Senin ', '(Senin ', '(Senin kerja) ']) readNames(`Budi ga bisa ${piece.repeat(1000)}x\nSari`);
   assert.ok(Date.now() - start < 3000);
 });
