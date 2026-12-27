@@ -32,6 +32,8 @@ const Words = (() => {
     title: p => `${quoted(p.texts)} kayaknya judul, jadi ga ikut giliran.`,
     talk: p => `${quoted(p.texts)} kayaknya bukan nama, jadi ga ikut giliran.`,
     days: p => `${quoted(p.texts)} itu nama hari, jadi ga ikut giliran.`,
+    noteUsed: p => `Dari daftar nama, ini ikut dipakai: ${p.rules.slice(0, 5).join('; ')}${p.rules.length > 5 ? `; dan ${p.rules.length - 5} lagi` : ''}.`,
+    noteUnused: p => `Belum dipakai: ${some(p.notes.map(({ person, text }) => `${person} "${text}"`))}. Tulis di kotak "Ada yang ga bisa?" ya, misalnya: ${TRY_THIS[p.unit]}`,
     unnumbered: p => `${quoted(p.texts)} ga pakai nomor kayak yang lain, jadi belum ikut giliran.`,
     nameless: p => `Ada yang jawab "${p.text}", tapi namanya ga kebaca. Tulis namanya ya.`,
     twoPeople: p => `Satu baris satu orang ya. "${p.name}" tulis di baris sendiri-sendiri.`,

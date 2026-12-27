@@ -11,7 +11,8 @@ const Reading = (() => {
   // A phone number, with "HP" or "WA" before it: it must never reach the picture for the group.
   const PHONE = /(?:(?:^|[\s:=(,/–—-]+)(?:no\.? ?)?(?:hp|wa|telp?|tlp)[\s.:]*|[\s:=(,/–—-]*)\(?\+?(?:62|0)[\s.-]?8\d(?:[\s.‐‑-]*(?:\d|x(?![a-wyz]))){6,}\)?/giu;
 
-  const clean = text => text.normalize('NFC').replace(INVISIBLE, '').replace(EMOJI, ' ').replace(PHONE, ' ').replace(/[*_~]/g, ' ')
+  const withoutPhone = text => (text.includes('8') ? text.replace(PHONE, ' ') : text); // every number it finds has an 8; slow on long lines
+  const clean = text => withoutPhone(text.normalize('NFC').replace(INVISIBLE, '').replace(EMOJI, ' ')).replace(/[*_~]/g, ' ')
     .replace(/\s+/g, ' ').trim();
   const tidy = text => clean(text).replace(LIST_MARK, '').replace(/[\s,;]+$/, '');
   const sameKey = name => name.toLowerCase();
@@ -40,8 +41,13 @@ const Reading = (() => {
     '(?:info|pengumuman|pemberitahuan|perhatian|kerja ?sama|wa?s+ala+m)\\p{L}*'].join('|');
   const CLOSING = `(?:(?:cukup )?sekian|demikian|atas (?:perhatian|kerja ?sama|kehadiran|partisipasi|bantuan)\\p{L}*)(?:[\\s.,!/&-]+(?:${CLOSING_WORDS}))*`
     + `(?=[^\\p{L}\\p{N}]*$|[\\s.,!/&-]+(?:${THANKS})(?:[^\\p{L}]|$))`;
+  const SIGNATURE = 'hormat (?:kami|saya)|ttd'; // under it stands who made the list
+  const ENDING = `${THANKS}|${CLOSING}|itu (?:aja|saja)|${SIGNATURE}`;
+  const SIGN_OFF = new RegExp(`^(?:${SIGNATURE})(?=[^\\p{L}]|$)`, 'iu');
+  const NO_ONE = /^[^\p{L}\p{N}]*kosong[^\p{L}\p{N}]*$/iu; // "3. (kosong)"
+  const ENDING_PIECE = new RegExp(`^(?:${ENDING})(?=[^\\p{L}]|$)`, 'iu');
   const TALK = new RegExp(`^(?:${[
-    THANKS, CLOSING,
+    ENDING,
     'as+ala+m\\p{L}*', 'wa?s+ala+m\\p{L}*', 'wa ?.?alaikum\\p{L}*', 'salam (?:sejahtera|sehat|hormat)', 'bismillah\\p{L}*', 'alhamdulillah',
     '(?:selamat|met) (?:pagi|siang|sore|malam|malem|datang|hari)',
     '(?:pagi|siang|sore|malam|malem),? (?:bapak|bpk|pak|ibu|bu|semua|kak|guys|all|teman|temen|warga|min|mas|bang|gan)\\p{L}*\\d*',
@@ -113,12 +119,27 @@ const Reading = (() => {
     return { text: withoutJoins(words), numbered };
   }
 
+  // "Siap Budiman", "Nanti Lestari": a name with a capital, no "Siap Pak" or "Nanti Malam".
+  const NO_SURNAME = new Set('pagi siang sore komandan ndan bos boss laksanakan ronda piket kabari dikabari'.split(' '));
+  const isNamedSo = whole => /^(?:siap|nanti)(?: \p{Lu}[\p{L}.'’]*)+$/u.test(whole.replace(/^\p{Lu}+/u, letters => letters.toLowerCase()))
+    && whole.split(' ').slice(1).map(bare).every(word => !isFiller(word) && !NO_SURNAME.has(word));
+
   // One line as { text, numbered, talk: no name but words around the list, nameless: someone joins, but who? }
   function readRow(raw) {
     const line = raw.replace(INVISIBLE, ''), sent = fromChat(line);
     if (sent) return sent;
     const whole = clean(line), numbered = NUMBERED.test(whole);
-    return { text: withoutNumbers(line), numbered, bullet: /^\s*[-–—•·◦‣>*]\s/.test(line), talk: !numbered && TALK.test(whole) };
+    if (NO_ONE.test(tidy(whole))) return { text: tidy(whole), numbered, talk: true };
+    return { text: withoutNumbers(line), numbered, bullet: /^\s*[-–—•·◦‣>*]\s/.test(line), talk: !numbered && TALK.test(whole) && !isNamedSo(whole) };
+  }
+
+  // "Joko, terima kasih", "Budi, (kosong), Sari": what is no name between the commas becomes a row of its own.
+  function partEndings(row) {
+    if (row.talk || row.nameless || !row.text.includes(',')) return [row];
+    const pieces = commaPieces(row.text), isNone = (piece, i) => NO_ONE.test(tidy(piece)) || (i > 0 && ENDING_PIECE.test(piece));
+    const none = pieces.filter(isNone);
+    if (!none.length) return [row];
+    return [{ ...row, text: pieces.filter((piece, i) => !isNone(piece, i)).join(', ') }, ...none.map(text => ({ text: tidy(text), talk: true }))];
   }
 
   // ---- weekdays of an old schedule: "Senin" over its names, or "Senin: Budi, Sari"
@@ -131,18 +152,23 @@ const Reading = (() => {
   const ONLY_DAYS = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[^\\p{L}\\p{N}]*$`, 'iu');
   const DAY_COLON = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[ .)\\]]*:\\s*(?=.*\\p{L})(.+)$`, 'iu');
   const DAY_DASH = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[.)\\]]* [–—-] (?=.*\\p{L})(.+)$`, 'iu');
+  const DAY_COMMA = new RegExp(`^[^\\p{L}\\p{N}]*(${DAYS})[.)\\]]* ?, ?(?=.*\\p{L})(.+)$`, 'iu');
   const NEXT_DAY = new RegExp(`[\\s,;|/–—-]+(${DAYS}[ .)\\]]*:)`, 'giu'); // "Senin: Budi, Sari / Selasa: Joko" on one line
   const onlyDays = text => (tidy(text).match(ONLY_DAYS) || [])[1];
 
-  // Days become rows of their own. day: 'line' was a whole line, 'label' stood before names or beside one.
+  // Days become rows of their own. day: 'line' was a whole line or the first of a list with commas, 'label' stood before names or beside one.
   function partDays(rows) {
-    const hasDashes = rows.filter(row => !row.talk && !onlyDays(row.text) && DAY_DASH.test(tidy(row.text))).length > 1;
+    // One line alone with a dash or a comma can be a list of names: "Jumat, Budi, Sari".
+    const isUsual = pattern => rows.filter(row => !row.talk && !onlyDays(row.text) && pattern.test(tidy(row.text))).length > 1;
+    const hasDashes = isUsual(DAY_DASH), hasCommas = isUsual(DAY_COMMA);
     const part = row => {
       if (row.nameless || row.day) return [row];
       const text = tidy(row.text), whole = onlyDays(text);
       if (whole) return [{ ...row, text: whole, talk: false, day: row.cell ? 'label' : 'line' }];
       // "Malam Minggu: Budi" looks like a greeting ("malam min"), other talk stays talk.
       const label = (!row.talk || TALK.test(text)) && (text.match(DAY_COLON) || (hasDashes && text.match(DAY_DASH)));
+      const listed = !label && !row.talk && hasCommas && text.match(DAY_COMMA); // the day stood like a name: it can be brought back as one
+      if (listed) return [{ text: listed[1], day: 'line' }, { ...row, text: listed[2] }];
       if (!label) return [row];
       const [first, ...others] = label[2].replace(NEXT_DAY, '\n$1').split('\n'), numbered = row.numbered || NUMBERED.test(first);
       const talk = TALK.test(first) || (hasRefusal(first) && excuseWords(first).every(isFiller)); // "Minggu: libur"
@@ -160,6 +186,10 @@ const Reading = (() => {
   const hasLetters = cell => /\p{L}.*\p{L}/u.test(cell) && isWordy(cell) && !CLASS.test(cell);
   const isNameCell = cell => hasLetters(cell) && !/\d/.test(cell.replace(/\([^)]*\)/g, ''));
 
+  // "Budi", "izin Senin" side by side, or "Senin" under the head "Ga bisa": the same as "Budi (izin Senin)".
+  const isNote = cell => HAS_NOTE.test(cell);
+  const withNotes = (name, cells) => name + cells.filter(isNote).map(cell => ` (${cell.replace(/[()[\]]/g, ' ').trim()})`).join('');
+
   // All lines as rows. cell: what stood beside a name.
   function readRows(lines) {
     const table = lines.map(line => (line.includes('\t') && !STAMP.test(line) ? line.split('\t').map(withoutNumbers) : []));
@@ -174,7 +204,7 @@ const Reading = (() => {
       if (head >= 0) {
         if (at === head) return [];
         if (at < head) return [isFull(cells) ? noName : row];
-        if (cells[column]) return [{ ...row, text: cells[column] }];
+        if (cells[column]) return [{ ...row, text: withNotes(cells[column], cells.map((cell, i) => (i === column ? '' : cell && isNote(table[head][i] || '') ? `${table[head][i]} ${cell}` : cell))) }];
         return words.some(hasLetters) ? [noName] : [];
       }
       if (isFull(words) && onlyDays(words[0])) { // "Senin", "Budi", "Sari" side by side
@@ -186,19 +216,19 @@ const Reading = (() => {
       if (isFull(cells) && cells.some(cell => OTHER_HEAD.test(cell))) return [noName];
       const name = cells.find(isNameCell) || cells.find(hasLetters);
       if (!name && !words.every(cell => CLASS.test(cell))) return [row];
-      const beside = words.filter(cell => cell !== name && /\p{L}.*[\p{L}\d]|\d.*\p{L}/u.test(cell)).map(text => ({ text, cell: true }));
-      return name ? [{ ...row, text: name }, ...beside] : beside;
+      const beside = words.filter(cell => cell !== name && !isNote(cell) && /\p{L}.*[\p{L}\d]|\d.*\p{L}/u.test(cell)).map(text => ({ text, cell: true }));
+      return name ? [{ ...row, text: withNotes(name, words.filter(cell => cell !== name)) }, ...beside] : beside;
     });
   }
 
   // ---- lines around the names that are no person: "DAFTAR WARGA RT 05" above, a line without a number under a numbered list
   const TITLE_WORD = /(^|[^\p{L}])(daftar|nama|jadwal|list|absen|absensi|peserta|anggota|warga|siswa|murid|kelas|piket|ronda|takjil|panitia|penghuni)(?=[^\p{L}]|$)/iu;
   const MAX_TITLES = 3, MAX_AFTER = 3;
-  function rowsAfter(all) {
+  function rowsAfter(all, isSigned) {
     const rows = all.filter(row => !row.day || row.numbered || row.bullet);
     const isListed = row => row.numbered || row.bullet, from = rows.findIndex(row => row.numbered);
     const after = rows.length - [...rows].reverse().findIndex(isListed);
-    if (from < 0 || after - from < 2 || rows.length - after > MAX_AFTER) return [];
+    if (from < 0 || after - from < 2 || (rows.length - after > MAX_AFTER && !isSigned(rows[after]))) return [];
     const listed = rows.slice(from, after), found = rows.slice(after);
     if (!found.length || !listed.every(isListed) || listed.every(row => row.day)) return [];
     // Under one more day of the schedule stand its names, numbered or not. A day under a list without days is the date of a letter.
@@ -217,11 +247,12 @@ const Reading = (() => {
   const DEGREES = new Set(('se sh st sp ss mm mt mh ma msi mba phd amd amdkeb amdkep spd spdi mpd mpdi skom mkom ssi ssos sag mag shum mhum '
     + 'skm mkes skep skeb ssn msn sip map spsi mpsi sfarm apt ak sak ske sthi shi lc ners dr').split(' '));
   const HOUSE = /^(?:\d+ ?[a-z]?$|(?:blok|blk|no|nomor|rt|rw|gang|gg|jl|jln|jalan|rumah|lantai|kamar|kelas|unit)(?=[\s.\d]|$))/i;
-  const belongsBefore = piece => DEGREES.has(piece.toLowerCase().replace(/[.\s]/g, '')) || HOUSE.test(piece);
+  const belongsBefore = piece => DEGREES.has(piece.replace(MARKS, '').toLowerCase().replace(/[.\s]/g, '')) || HOUSE.test(piece);
+  const commaPieces = line => (line.match(/(?:\([^)]*\)|[^,])+/g) || []).map(p => p.trim()).filter(Boolean);
   function splitNames(line) {
     if (!line.includes(',')) return [line];
     const out = [];
-    for (const piece of line.match(/(?:\([^)]*\)|[^,])+/g).map(p => p.trim()).filter(Boolean)) {
+    for (const piece of commaPieces(line)) {
       if (out.length && belongsBefore(piece)) out[out.length - 1] += `, ${piece}`;
       else out.push(...` ${piece}`.split(/\s+(?:dan|&)\s+/i).map(tidy).filter(Boolean));
     }
@@ -237,17 +268,17 @@ const Reading = (() => {
 
   // With all names on one line "/", " - " and "dan" part them too. In a longer list "Pak Slamet / Bu Slamet" is one house, one turn.
   const PARTS_ONE_LINE = /\s*[/|]\s*|\s+(?:[-–—•·+&]|dan|sama)\s+/gi;
-  function splitRows(texts) {
-    const lines = texts.flatMap(splitNumbers).map(line => line.replace(/;/g, ','));
+  function splitRows(texts, notes) {
+    const rows = texts.flatMap(splitNumbers), lines = rows.map(line => markNotes(line, notes, rows.length === 1).replace(/;/g, ','));
     const parted = lines.length === 1 ? [tidy(lines[0]).replace(PARTS_ONE_LINE, ', ')] : lines;
     return parted.map(tidy).flatMap(splitNames);
   }
 
   // answers: { 'budi': 'same' | 'different' } for names that are in the list more than once,
   // and { 'title: ...': 'name' } when a line that was left out is a person after all, 'no' when it is none and that was asked.
-  // Gives names (each one unique), and the problems to tell.
+  // Gives names (each one unique), the problems to tell, and notes: what was written beside a name about its days, { person, text, key }.
   function readNames(text, answers = {}) {
-    const rows = partDays(readRows(text.split(LINE_BREAK))).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
+    const rows = partDays(readRows(text.replace(MARKS, '').split(LINE_BREAK)).flatMap(partEndings)).filter(row => row.nameless || /[\p{L}\p{N}]/u.test(tidy(row.text)));
     const problems = [], left = new Set();
     // Left out and told once; one that ends in ":" is a title for sure, so nothing is said about it.
     const leaveOut = (type, out) => {
@@ -266,7 +297,9 @@ const Reading = (() => {
       const texts = out.map(row => row.text).filter((day, i, all) => all.findIndex(other => sameKey(other) === sameKey(day)) === i);
       if (texts.length) problems.push({ type: 'days', texts, ...(key && out === found ? { key } : {}) });
     };
-    const list = rows.filter(row => !row.talk && !row.nameless && !row.cell), after = rowsAfter(list);
+    const list = rows.filter(row => !row.talk && !row.nameless && !row.cell);
+    const signedAt = rows.findIndex(row => row.talk && SIGN_OFF.test(row.text));
+    const after = rowsAfter(list, row => signedAt >= 0 && rows.indexOf(row) > signedAt);
     const titles = titlesOf(list.filter(row => !after.includes(row) && (!row.day || row.numbered))).filter(row => !row.day);
     if (titles.length) leaveOut('title', titles);
     leaveOutDays();
@@ -279,15 +312,17 @@ const Reading = (() => {
     }
     const texts = rows.filter(row => !left.has(row)).map(row => (row.day ? row.text.replace(/,(?= ?(?:tgl|tanggal|jam|pukul|\d))/gi, '') : row.text)); // "Senin, 28 Desember" is one
     const hasSexes = texts.length >= 3 && texts.every(line => SEX.test(line)); // the L/P column of a sheet, copied without its tabs
-    const lines = splitRows(hasSexes ? texts.map(line => line.replace(SEX, '')) : texts);
+    const marked = [], lines = splitRows(hasSexes ? texts.map(line => line.replace(SEX, '')) : texts, marked);
 
-    const seen = new Set();
-    const all = lines.filter(name => {
+    const seen = new Set(), notesOf = [];
+    const all = lines.map(line => ({ name: tidy(line.replace(MARKS, '')), own: (line.match(MARKS) || []).map(mark => marked[mark.charCodeAt(0) - FIRST_MARK]) })).filter(({ name, own }) => {
       const key = sameKey(name), again = seen.has(key);
       seen.add(key);
+      if (again && answers[key] === 'same') notesOf.find(one => one.key === key).own.push(...own); // the same person: all their notes count
+      else notesOf.push({ key, own });
       return !(again && (answers[key] === 'same' || onlyDays(name))); // a day is never two people
     });
-    const kept = all.slice(0, MAX_NAMES);
+    const kept = all.slice(0, MAX_NAMES).map(one => one.name);
     if (all.length > MAX_NAMES) problems.push({ type: 'tooManyNames', max: MAX_NAMES });
 
     const count = new Map();
@@ -305,7 +340,9 @@ const Reading = (() => {
       if (times > 1 && answers[key] !== 'different') problems.push({ type: 'sameName', key, name: kept.find(n => sameKey(n) === key), count: times });
     }
     if (names.length === 1) problems.push({ type: 'oneName', isLong: /[^\p{L}]/u.test(names[0]) });
-    return { names, problems };
+    const notes = names.flatMap((person, i) => all[i].own.map(note => ({ person, text: note, key: `note: ${sameKey(all[i].name)}: ${sameKey(note)}` })))
+      .filter(note => answers[note.key] !== 'no');
+    return { names, problems, notes };
   }
 
   // ---- who is meant
@@ -342,12 +379,14 @@ const Reading = (() => {
   const UNTIL = new Set(['-', 'sampai', 'sampe', 'hingga', 'sd']);
   const PART_OF_DAY = new Set(['pagi', 'siang', 'sore', 'malam', 'malem']);
 
+  const BECAUSE = 'soalnya|karena|karna|krn|sebab|gara-gara';
+
   // The keys of the days in the text, in the order written; null as soon as one word is not understood.
   function readDays(text, unit) {
     const words = text.toLowerCase()
       .replace(/jum ?['’‘`´]? ?at(?=[^\p{L}]|$)/gu, 'jumat').replace(/\([^)]*\)/g, ' ').replace(/[–—]/g, '-')
       .replace(/(^|\s)s ?[/.] ?d\.?(?=\s|$)/g, '$1sd').replace(/(^|\s)ke ?-? ?(?=\d)/g, '$1')
-      .replace(/(^|[\s,])(?:soalnya|karena|karna|krn|sebab|gara-gara)(?=\s|$).*$/, '')
+      .replace(new RegExp(`(^|[\\s,])(?:${BECAUSE})(?=\\s|$).*$`), '').replace(/(^|[^\p{L}])weekend(?=[^\p{L}]|$)/gu, unit === 'weekday' ? '$1sabtu minggu' : '$&')
       .match(/\p{L}+|\d+|\S/gu) || [];
     const keys = [];
     let last = null, range = false, before = null;
@@ -375,7 +414,10 @@ const Reading = (() => {
   }
 
   // ---- one line: a name, can't or only can, days
-  const RULE_WORD = /(^|\s)(?:((?:ga|gak|gk|g|ngga|nggak|engga|enggak|tidak|tdk) ?(?:bisa|bs)|libur|berhalangan)|(bisanya(?: (?:cuma|cuman|hanya))?|(?:cuma|cuman|hanya) (?:bisa|bs)))(?=[\s,:]|$)/g;
+  const NOT = '(?:ga|gak|gk|g|ngga|nggak|engga|enggak|tidak|tdk|ndak|tak)';
+  const CANNOT = `(?:i[zj]in )?(?:${NOT} ?(?:bisa|bs)|libur|berhalangan)|i[zj]in|jangan`;
+  const ONLY = 'bisanya(?: (?:cuma|cuman|hanya))?|(?:cuma|cuman|hanya) (?:bisa|bs)';
+  const RULE_WORD = new RegExp(`(^|\\s)(?:(${CANNOT})|(${ONLY}))(?=[\\s,:]|$)`, 'g');
   const trimEnds = text => text.replace(/^[\s,:=-]+|[\s,:=-]+$/g, '');
 
   function readLine(line, people, unit) {
@@ -395,6 +437,49 @@ const Reading = (() => {
       if (!days.length || !name) return null;
     }
     return { name, only, days };
+  }
+
+  // ---- a rule written beside a name: "Budi (ga bisa Senin)", "Joko ga bisa Jumat, Sabtu". Here it is only found and taken off
+  // the name; readRules reads it. In its place stays one character that nobody types, so that the names can be parted at their commas.
+  const FIRST_MARK = 0xE000, MARKS = /[\uE000-\uF8FF]/g, MOST_MARKS = 0x1900;
+  const NUMBERED_DAY = '(?:(?:hari|tanggal|tgl|puasa|pekan)[ .]*)?(?:ke ?-? ?)?\\d{1,3}(?!\\d)';
+  const SHORT_DAY = '(?:hari )?(?:sen|sel|slasa|rab|kam|jum|sab|min)(?!\\p{L})';
+  const LONG_DAY = `(?:${DAY}|weekend(?!\\p{L})|${NUMBERED_DAY})`;
+  const NEXT = '(?: ?(?:,(?: ?(?:dan(?= )|&))?|[&/+–—-]|s/d|s\\.d\\.?) ?| (?:dan|sama|atau|sampai|sampe|hingga|sd) | )';
+  // Every text has one way to be such a list, and it has an end: else a long line takes for ever.
+  // "Min" behind a comma is a day only when the first day was short too: "Sari ga bisa Senin, Min" can be two people.
+  const DAY_LIST = `(?:${SHORT_DAY}(?:${NEXT}(?:${SHORT_DAY}|${LONG_DAY})){0,30}|${LONG_DAY}(?:${NEXT}${LONG_DAY}){0,30})`;
+  const NOTE_WORDS = `(?:${CANNOT}|${ONLY}|${NOT} (?:ikut|hadir|mau)|absen|cuti|sakit|halangan|bisa(?= ${DAY_LIST}))(?=[^\\p{L}]|$)`;
+  const HAS_NOTE = new RegExp(`(?:^|[^\\p{L}])${NOTE_WORDS}`, 'iu');
+  const GAP = '[\\s,:=(–—-]{1,5}';
+  const noteBeside = tail => new RegExp(`(${GAP}${DAY_LIST})?${GAP}(${NOTE_WORDS})([ :,-]*(?:(?:pas|tiap|setiap) )?${DAY_LIST}`
+    + `(?= ?(?:$|[,;/|)&+•·–—-]| (?:dan|sama|ya|aja|saja|doang|juga|${BECAUSE})(?!\\p{L}))))?(${tail}(?:, ?(?:${BECAUSE}) [^,;/|]*)?)`, 'giu');
+  const NOTE_TO_THE_END = noteBeside('.*'), NOTE_IN_A_LIST = noteBeside('(?:(?! (?:dan|sama|[–—•·+&-]) |[,;/|]).)*');
+
+  function markNotes(line, notes, isOneLine) {
+    const mark = text => {
+      if (notes.length === MOST_MARKS) return ` ${text}`;
+      notes.push(text.replace(/[()[\]]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,:=–—-]+|[\s,;:=–—-]+$/g, ''));
+      return String.fromCharCode(FIRST_MARK + notes.length - 1);
+    };
+    const named = text => /[\p{L}\p{N}]/u.test(tidy(text));
+    const text = line.replace(/\s*[([]([^()[\]]*)[)\]]/g, (all, inside, at) => {
+      if (!HAS_NOTE.test(inside) || !named(line.slice(0, at))) return all;
+      const pieces = inside.split(/[,;]/), from = pieces.findIndex(piece => HAS_NOTE.test(piece)), ahead = pieces.slice(0, from).join(',');
+      return named(ahead) && !onlyDays(ahead) ? ` (${ahead.trim()})${mark(pieces.slice(from).join(','))}` : mark(inside); // "(RT 05, ga bisa Senin)"
+    });
+    return text.replace(isOneLine || /[,;]/.test(text) ? NOTE_IN_A_LIST : NOTE_TO_THE_END, (all, ahead = '', word, days = '', rest, at) => {
+      if (!named(text.slice(0, at))) return all;
+      // "Budi Senin ga bisa" has its day ahead. "Sri Rabu ga bisa Senin" and "Pak Kamis izin" are names.
+      const isName = ahead && (days || /(?:^|[\s,;/|.])(?:pak|bu|bapak|ibu|bpk|mas|mbak|bang|kak)$/i.test(text.slice(0, at)));
+      return isName ? ahead + mark(word + days + rest) : mark(`${ahead} ${word}${days}${rest}`);
+    });
+  }
+
+  // One note as readRules reads it, whatever the name beside it looks like. null when it is not understood.
+  function readNote(text, slots, unit) {
+    const { rules: [rule] } = readRules(`Budi ${text}`, ['Budi'], slots, unit);
+    return rule || null;
   }
 
   // Two people on one line, each of them in the list.
@@ -420,7 +505,8 @@ const Reading = (() => {
 
   // Gives cannot(person, slotKey) for the sharing out, the rules that count, and the problems to tell.
   // lineAt in a problem is the line's place in the text, so that a tap on an answer can rewrite that line.
-  function readRules(text, people, slots, unit) {
+  // notes: from readNames. Their rules count like the lines of the text, without a lineAt; what they give is told as noteProblems.
+  function readRules(text, people, slots, unit, notes = []) {
     const rules = [], problems = [], outside = new Set(), inside = new Set(slots.map(s => s.key));
     text.split(LINE_BREAK).forEach((raw, lineAt) => {
       const line = tidy(raw);
@@ -441,6 +527,16 @@ const Reading = (() => {
       for (const key of read.days) if (!inside.has(key)) outside.add(key);
       rules.push({ person: who[0], only: read.only, days: read.days, lineAt });
     });
+    const written = new Set(rules.map(rule => rule.person)), used = [], unused = [];
+    for (const { person, text: note } of notes) {
+      const read = readNote(note, slots, unit);
+      if (!read) { if (!written.has(person)) unused.push({ person, text: note }); continue; } // written in the box since: nothing to tell
+      const rule = { person, only: read.only, days: read.days };
+      for (const key of rule.days) if (!inside.has(key)) outside.add(key);
+      if (rule.only || rule.days.some(key => inside.has(key))) used.push(writeRule(person, rule.only, rule.days, unit));
+      rules.push(rule);
+    }
+    const noteProblems = [...(used.length ? [{ type: 'noteUsed', rules: used }] : []), ...(unused.length ? [{ type: 'noteUnused', notes: unused, unit }] : [])];
     if (slots.length && outside.size) problems.push({ type: 'notInSchedule', labels: [...outside].sort((a, b) => a - b).map(key => slotLabel(unit, key)) });
 
     // Two "cuma bisa" lines of one person add up: either day is fine.
@@ -450,7 +546,7 @@ const Reading = (() => {
       into.set(person, new Set([...(into.get(person) || []), ...days]));
     }
     const cannot = (person, key) => Boolean((never.has(person) && never.get(person).has(key)) || (onlyOn.has(person) && !onlyOn.get(person).has(key)));
-    return { rules, problems, cannot };
+    return { rules, problems, noteProblems, cannot };
   }
 
   // ---- writing lines, for what is answered by a tap: the text stays the only place where rules are kept
@@ -469,15 +565,16 @@ const Reading = (() => {
 
   // One person's days are chosen by tapping: their lines become one line, where the first of them stood.
   // Who had a "cuma bisa" line keeps one, and days that are not in this schedule are not lost.
-  function setBlocked(text, person, blocked, people, slots, unit) {
-    const { rules, cannot } = readRules(text, people, slots, unit), keys = slots.map(s => s.key);
+  // Their notes beside the name are taken over into the line.
+  function setBlocked(text, person, blocked, people, slots, unit, notes = []) {
+    const { rules, cannot } = readRules(text, people, slots, unit, notes), keys = slots.map(s => s.key);
     if (keys.every(key => cannot(person, key) === blocked.includes(key))) return text;
     const mine = rules.filter(rule => rule.person === person), free = keys.filter(key => !blocked.includes(key));
     const only = mine.some(rule => rule.only) && blocked.length > 0 && free.length > 0;
     const outside = mine.filter(rule => rule.only === only).flatMap(rule => rule.days).filter(key => !keys.includes(key));
     const days = [...new Set([...(only ? free : blocked), ...outside])];
 
-    const lines = text.split(LINE_BREAK), places = mine.map(rule => rule.lineAt);
+    const lines = text.split(LINE_BREAK), places = mine.map(rule => rule.lineAt).filter(at => at !== undefined);
     const line = days.length ? [writeRule(person, only, days, unit)] : [];
     const out = lines.flatMap((raw, at) => (at === places[0] ? line : places.includes(at) ? [] : [raw]));
     while (out.length && !out[out.length - 1].trim()) out.pop();

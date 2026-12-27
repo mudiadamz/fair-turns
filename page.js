@@ -83,7 +83,7 @@
     box.dataset.shows = now;
     box.replaceChildren(...problems.map(problem => {
       const note = make('li', Words.say(problem, shown.unit)), answers = answersTo(problem);
-      if (['title', 'days', 'talk'].includes(problem.type)) note.className = 'info';
+      if (['title', 'days', 'talk', 'noteUsed'].includes(problem.type)) note.className = 'info';
       if (!answers.length) return note;
       const row = make('div', '', 'answers');
       row.append(...answers.map(([label, act]) => {

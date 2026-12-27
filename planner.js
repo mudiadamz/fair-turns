@@ -47,8 +47,9 @@ const Planner = (() => {
   function schedule(input, current = null, { again = false, random = Math.random } = {}) {
     const { kind } = input, { unit } = S.KINDS[kind], choice = input.choices[kind];
     const slots = choice.days ? S.weekdaySlots(choice.days) : S.numberedSlots(unit, choice.count);
-    const { names: people, problems: nameProblems } = R.readNames(input.names, input.answers);
-    const { rules, problems: ruleProblems, cannot } = R.readRules(input.rules, people, slots, unit);
+    const { names: people, problems: listProblems, notes } = R.readNames(input.names, input.answers);
+    const { rules, problems: ruleProblems, noteProblems, cannot } = R.readRules(input.rules, people, slots, unit, notes);
+    const nameProblems = [...listProblems, ...noteProblems];
     const setup = { people, slots, perTurn: perTurnNow(choice.perTurn, people.length) };
     const turnsKey = JSON.stringify([kind, slots.map(s => s.key), setup.perTurn]), setupKey = JSON.stringify([turnsKey, people]);
     const rulesKey = JSON.stringify(rules.map(({ person, only, days }) => [person, only, days]));
@@ -101,18 +102,26 @@ const Planner = (() => {
 
   // An answer goes when its name is no longer there twice, or its title is gone, so that it never decides about another list later.
   function dropOldAnswers(input) {
-    const twice = new Set(R.readNames(input.names).problems.map(p => p.key));
-    const kept = Object.entries(input.answers).filter(([key]) => twice.has(key));
+    const { problems, notes } = R.readNames(input.names), there = new Set([...problems, ...notes].map(p => p.key));
+    const kept = Object.entries(input.answers).filter(([key]) => there.has(key));
     return kept.length === Object.keys(input.answers).length ? input : { ...input, answers: Object.fromEntries(kept) };
   }
 
   // ---- "ga bisa" lines written by a tap
-  function readNow(input, { setup, unit }) { return R.readRules(input.rules, setup.people, setup.slots, unit); }
+  const notesNow = input => R.readNames(input.names, input.answers).notes;
+  function readNow(input, { setup, unit }) { return R.readRules(input.rules, setup.people, setup.slots, unit, notesNow(input)); }
   function blockedDays(input, shown, person) {
     const { cannot } = readNow(input, shown);
     return shown.setup.slots.map(s => s.key).filter(key => cannot(person, key));
   }
-  const blockDays = (input, { setup, unit }, person, keys) => ({ ...input, rules: R.setBlocked(input.rules, person, keys, setup.people, setup.slots, unit) });
+  // The names stay as they were typed: a note beside the name is answered 'no' once the box of rules has the days that were tapped.
+  function blockDays(input, shown, person, keys) {
+    const { setup, unit } = shown;
+    if (String(blockedDays(input, shown, person)) === String(setup.slots.map(s => s.key).filter(key => keys.includes(key)))) return input;
+    const notes = notesNow(input), own = notes.filter(note => note.person === person);
+    const rules = R.setBlocked(input.rules, person, keys, setup.people, setup.slots, unit, notes);
+    return { ...input, rules, answers: { ...input.answers, ...Object.fromEntries(own.map(note => [note.key, 'no'])) } };
+  }
   const chooseWho = (input, { setup, unit }, lineAt, person) => ({ ...input, rules: R.chooseWho(input.rules, lineAt, person, setup.people, unit) });
 
   // ---- kept on the phone

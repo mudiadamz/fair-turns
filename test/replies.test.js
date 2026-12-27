@@ -25,10 +25,11 @@ test('who answers that they cannot gets no turn, and it is told', () => {
 });
 
 test('a real name after a sender is read as before', () => {
-  for (const name of ['Slamet', 'Izinudin', 'Gani', 'Pak Liburanto', 'Tidar', 'Absalom', 'Maafi Rahma', 'Slamet (izin Senin)']) {
+  for (const name of ['Slamet', 'Izinudin', 'Gani', 'Pak Liburanto', 'Tidar', 'Absalom', 'Maafi Rahma']) {
     assert.deepEqual([names(chat(name)), said(chat(name))], [['Agus', name, 'Rudi'], []], name);
   }
-  assert.deepEqual(names(chat('1. Slamet 2. Joko (izin) 3. Budi')), ['Agus', 'Slamet', 'Joko (izin)', 'Budi', 'Rudi']);
+  assert.deepEqual(names(chat('1. Slamet 2. Joko (izin) 3. Budi')), ['Agus', 'Slamet', 'Joko', 'Budi', 'Rudi']);
+  assert.deepEqual(readNames(chat('Slamet (izin Senin)')).notes.map(n => [n.person, n.text]), [['Slamet', 'izin Senin']]);
   assert.deepEqual([names('[19.04, 26/12/2026] Pak RT: Absen ronda:\n1. Slamet\n2. Agus'), said('[19.04, 26/12/2026] Pak RT: Absen ronda:\n1. Slamet\n2. Agus')], [['Slamet', 'Agus'], []]);
 });
 
@@ -42,7 +43,7 @@ test('several parts with commas: only the part of who cannot is left out', () =>
     ['1. Slamet, 2. Agus, 3. Dedi izin', ['Slamet', 'Agus'], ['Dedi izin']],
     ['Siti Aminah, S.Pd, Agus hadir, Hari libur', ['Siti Aminah, S.Pd', 'Agus'], ['Hari libur']],
     ['Slamet, Agus, saya izin', ['Slamet', 'Agus'], ['saya izin']],
-    ['Slamet (izin Senin), Agus, Dedi izin', ['Slamet (izin Senin)', 'Agus'], ['Dedi izin']],
+    ['Slamet (izin Senin), Agus, Dedi izin', ['Slamet', 'Agus'], ['Dedi izin']],
   ];
   for (const [reply, people, out] of lists) {
     const list = `[19.05, 26/12/2026] Pak RT: ${reply}\n[19.06, 26/12/2026] Rudi: ikut`;

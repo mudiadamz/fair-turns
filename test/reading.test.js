@@ -37,8 +37,8 @@ test('the same name twice: two people until answered', () => {
   const asked = readNames(list);
   assert.deepEqual(asked.names, ['Budi (1)', 'Sari', 'budi (2)']);
   assert.deepEqual(asked.problems.map(p => say(p)), ['Ada 2 Budi. Orangnya sama?']);
-  assert.deepEqual(readNames(list, { budi: 'same' }), { names: ['Budi', 'Sari'], problems: [] });
-  assert.deepEqual(readNames(list, { budi: 'different' }), { names: ['Budi (1)', 'Sari', 'budi (2)'], problems: [] });
+  assert.deepEqual(readNames(list, { budi: 'same' }), { names: ['Budi', 'Sari'], problems: [], notes: [] });
+  assert.deepEqual(readNames(list, { budi: 'different' }), { names: ['Budi (1)', 'Sari', 'budi (2)'], problems: [], notes: [] });
   assert.equal(new Set(names('Budi\nBudi\nBudi (1)').map(n => n.toLowerCase())).size, 3);
 });
 
