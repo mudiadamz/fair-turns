@@ -10,6 +10,8 @@
 
 <p align="center">Jalan di browser HP. Gratis, tanpa daftar, tanpa pasang aplikasi.</p>
 
+<p align="center">Dipimpin <a href="https://mudiadamz.github.io/speaking/">Adam Mudianto</a>, developer lead.</p>
+
 ## Pernah begini?
 
 Kamu yang kebagian bikin jadwal. Namanya diundi, dibagi per hari, diketik satu-satu ke template. Baru dikirim ke grup, ada yang bilang, "aku ga bisa Senin."
